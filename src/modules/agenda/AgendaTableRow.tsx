@@ -167,7 +167,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
       style={{ WebkitTouchCallout: 'none' } as React.CSSProperties}
       onDragOver={(e) => onDragOver(e, index)}
       onDrop={(e) => onDrop(e, index)}
-      className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl p-3 lg:px-4 lg:py-3 transition-all ${
+      className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl px-2.5 py-2 lg:px-4 lg:py-3 transition-all ${
         isDragging 
           ? 'opacity-35 border-dashed border-[#00CED1] scale-[0.99] shadow-xl' 
           : isDragOverTarget
@@ -175,6 +175,56 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
             : 'border-[#232B36]'
       } ${isCancelado ? 'opacity-50 line-through' : ''}`}
     >
+      {/* Celular: tarjeta compacta de 2-3 líneas. Todo lo demás se ve y asigna al tocarla. */}
+      <div className="lg:hidden flex items-center gap-2">
+        <div
+          draggable={true}
+          onDragStart={(e) => {
+            if (rowRef.current && e.dataTransfer) {
+              e.dataTransfer.effectAllowed = 'move';
+              try { e.dataTransfer.setDragImage(rowRef.current, 25, 25); } catch (_) {}
+            }
+            onDragStart(e, index);
+          }}
+          onDragEnd={onDragEnd}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
+          className="w-7 h-9 flex items-center justify-center rounded-lg text-[#00CED1]/80 active:bg-[#00CED1]/20 shrink-0 touch-none select-none -ml-1"
+          aria-label="Arrastrar fila"
+        >
+          <GripVertical className="w-4 h-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-extrabold text-[#F0F4F8] text-[13px] uppercase tracking-tight truncate">{servicio.cliente_nombre}</span>
+            <span className="text-[11px] font-bold text-[#00CED1] shrink-0">{(servicio.hora_estimada || servicio.horario || '').replace(/\s*aprox\.?/i, '')}</span>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[11px] text-[#8A9BB0] truncate">{servicio.distrito ? `${servicio.distrito} · ` : ''}{servicio.servicio_detalle}</span>
+            <span className="text-[11px] font-black text-emerald-400 font-mono shrink-0">S/ {formatMontoSoles((Number(servicio.precio_final) || 0) + (Number(servicio.monto_extra) || 0))}</span>
+          </div>
+          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] min-w-0">
+            <span className={`font-bold truncate ${operarioActualId ? 'text-[#F0F4F8]' : 'text-amber-400'}`}>
+              {(() => { const o = (servicio.operarios && servicio.operarios[0]) || operariosDisponibles.find(x => x.id === operarioActualId); return o ? (o.nombres || o.nombre_completo || '').split(' ')[0] : 'Sin asignar'; })()}
+            </span>
+            <span className="text-[#4A5A70]">·</span>
+            <span className="font-bold uppercase text-amber-300/90 shrink-0">{movilidadActual}</span>
+            {etiquetas.length > 0 && (
+              <span className="ml-auto flex items-center gap-1 shrink-0">
+                {etiquetas.slice(0, 3).map(et => (
+                  <span key={et.id} className="max-w-[84px] truncate px-1.5 rounded-full border text-[9px] font-bold text-[#F0F4F8]" style={{ borderColor: `${et.color}88`, background: `${et.color}22` }}>{et.nombre}</span>
+                ))}
+                {etiquetas.length > 3 && <span className="text-[9px] text-[#8A9BB0]">+{etiquetas.length - 3}</span>}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* PC: fila completa con todos los controles */}
+      <div className="hidden lg:block">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Lado Izquierdo: Grip Handle + Cliente + Dirección + Tipo */}
         <div className="flex items-start lg:items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
@@ -209,18 +259,18 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               <span className="font-extrabold text-[#F0F4F8] text-xs uppercase tracking-tight truncate">
                 {servicio.cliente_nombre}
               </span>
-              <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-[#1E2530] text-[#8A9BB0] border border-[#2E3847]">
+              <span className="hidden lg:inline text-[9px] font-black px-1.5 py-0.2 rounded bg-[#1E2530] text-[#8A9BB0] border border-[#2E3847]">
                 {servicio.sucursal_nombre || 'SUCURSAL SANTA ANITA'}
               </span>
-              <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-[#00CED1]/15 text-[#00CED1] border border-[#00CED1]/30">
+              <span className="hidden lg:inline text-[9px] font-black px-1.5 py-0.2 rounded bg-[#00CED1]/15 text-[#00CED1] border border-[#00CED1]/30">
                 {servicio.empresa_nombre || 'SUMAQ'}
               </span>
             </div>
 
             <div className="flex items-center gap-2 text-[11px] text-[#8A9BB0] flex-wrap">
-              <span className="font-mono text-[#A0AEC0]">{servicio.telefono}</span>
+              <span className="hidden lg:inline font-mono text-[#A0AEC0]">{servicio.telefono}</span>
               {servicio.telefono_secundario && (
-                <span className="font-mono text-[#00CED1] font-semibold text-[10px]">
+                <span className="hidden lg:inline font-mono text-[#00CED1] font-semibold text-[10px]">
                   / {servicio.telefono_secundario}
                 </span>
               )}
@@ -273,16 +323,8 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
 
         {/* Lado Derecho: Precio + Extra + Operario + Movilidad + Acciones */}
         <div className="flex items-center justify-between lg:justify-end gap-2.5 shrink-0 flex-wrap pt-2 lg:pt-0 border-t lg:border-t-0 border-[#1E2530]">
-          {/* Vista móvil de dirección y servicio si está en pantalla pequeña */}
-          <div className="block lg:hidden w-full text-xs text-[#8A9BB0] pb-1 space-y-0.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-[#F0F4F8]">{servicio.distrito} - {servicio.direccion}</span>
-            </div>
-            <span className="text-[#00CED1] font-semibold block">{servicio.servicio_detalle}</span>
-          </div>
-
           {/* PRECIO */}
-          <div className="text-left lg:text-right min-w-[85px]">
+          <div className="hidden lg:block text-left lg:text-right min-w-[85px]">
             <span className="text-xs font-black text-emerald-400 block font-mono">
               S/ {formatMontoSoles(servicio.precio_final)}
             </span>
@@ -292,7 +334,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           </div>
 
           {/* EXTRA */}
-          <div>
+          <div className="hidden lg:block">
             <button
               type="button"
               onClick={() => setModalExtra(true)}
@@ -309,7 +351,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           </div>
 
           {/* OPERARIO SELECTOR */}
-          <div className="relative min-w-[140px] sm:min-w-[160px] max-w-[190px]">
+          <div className="hidden lg:block relative min-w-[140px] sm:min-w-[160px] max-w-[190px]">
             <select
               value={operarioActualId}
               onChange={(e) => handleOperarioChange(e.target.value)}
@@ -326,7 +368,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           </div>
 
           {/* MOVILIDAD SELECTOR */}
-          <div className="relative">
+          <div className="hidden lg:block relative">
             <select
               value={movilidadActual}
               onChange={(e) => handleMovilidadChange(e.target.value)}
@@ -352,7 +394,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           </div>
 
           {/* ACCIONES (ÍCONOS GRANDES EN ANDROID / MÓVIL) */}
-          <div className="flex items-center gap-2 sm:gap-1.5 shrink-0">
+          <div className="hidden lg:flex items-center gap-2 sm:gap-1.5 shrink-0">
             {/* 1. Botón Editar */}
             <button
               type="button"
@@ -384,6 +426,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
             </button>
           </div>
         </div>
+      </div>
       </div>
 
       {/* Mini-Modal para editar Extra */}

@@ -1,6 +1,7 @@
-import React from 'react';
-import { X, MapPin, Phone, Clock, Users, Car, Edit3, Share2, Tag, MessageSquare, Navigation } from 'lucide-react';
-import { ServicioAgenda, Operario } from '../../types';
+import React, { useState } from 'react';
+import { X, MapPin, Phone, Clock, Users, Car, Edit3, Share2, Tag, MessageSquare, Navigation, Trash2, ChevronDown } from 'lucide-react';
+import { ServicioAgenda, Operario, Vehiculo } from '../../types';
+import { updateServicioOperario, updateServicioMovilidad, updateServicioMontoExtra } from '../../integrations/supabase-main/services';
 import type { Etiqueta } from '../../integrations/supabase-main/etiquetas';
 import { formatMontoSoles } from '../../utils/businessRules';
 import { formatearFechaEspanol } from '../../utils/whatsapp';
@@ -8,19 +9,44 @@ import { formatearFechaEspanol } from '../../utils/whatsapp';
 interface Props {
   servicio: ServicioAgenda;
   operariosDisponibles: Operario[];
+  vehiculosDisponibles: Vehiculo[];
   etiquetas: Etiqueta[];
   onClose: () => void;
   onEdit: (s: ServicioAgenda) => void;
   onShare: (s: ServicioAgenda) => void;
   onEtiquetar: (s: ServicioAgenda) => void;
+  onCancel: (id: string, cliente: string) => void;
 }
 
 const nombreOp = (o: Operario) => o.nombre_completo || `${o.nombres} ${o.apellidos || ''}`.trim();
 
 /** Ventana flotante con toda la información del servicio y quiénes irán. Se abre al tocar la tarjeta. */
-export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisponibles, etiquetas, onClose, onEdit, onShare, onEtiquetar }) => {
+export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisponibles, vehiculosDisponibles, etiquetas, onClose, onEdit, onShare, onEtiquetar, onCancel }) => {
+  const [opSel, setOpSel] = useState<string | null>(null); // null = sin cambios en esta ventana
+  const [vanSel, setVanSel] = useState<string | null>(null);
+  const [extra, setExtra] = useState(s.monto_extra ? String(s.monto_extra) : '');
+  const [extraGuardado, setExtraGuardado] = useState(false);
   const ids = s.operario_ids?.length ? s.operario_ids : s.operario_id ? [s.operario_id] : [];
-  const equipo: Operario[] = (s.operarios && s.operarios.length ? s.operarios : operariosDisponibles.filter(o => ids.includes(o.id)));
+  const equipoBase: Operario[] = (s.operarios && s.operarios.length ? s.operarios : operariosDisponibles.filter(o => ids.includes(o.id)));
+  const equipo: Operario[] = opSel === null ? equipoBase : operariosDisponibles.filter(o => o.id === opSel);
+  const operarioActual = opSel ?? (ids[0] || '');
+  const movilidadActual = vanSel ?? (s.van_nombre || (s.es_taxi ? 'TAXI 1' : 'Sin movilidad'));
+  const campo = 'w-full h-10 pl-3 pr-8 text-xs font-bold bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] focus:border-[#00CED1] focus:outline-none appearance-none cursor-pointer';
+
+  const asignarOperario = async (id: string) => {
+    setOpSel(id);
+    const op = operariosDisponibles.find(o => o.id === id);
+    await updateServicioOperario(s.id, id, op ? nombreOp(op) : '');
+  };
+  const cambiarMovilidad = async (v: string) => {
+    setVanSel(v);
+    await updateServicioMovilidad(s.id, v);
+  };
+  const guardarExtra = async () => {
+    await updateServicioMontoExtra(s.id, extra.trim() === '' ? 0 : Math.max(0, Number(extra) || 0));
+    setExtraGuardado(true);
+    setTimeout(() => setExtraGuardado(false), 1500);
+  };
   const total = (Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0);
   const maps = s.link_maps?.startsWith('http')
     ? s.link_maps
@@ -68,7 +94,35 @@ export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisp
             ) : (
               <p className="text-xs font-bold text-amber-300">Sin operario asignado todavía</p>
             )}
-            <p className="text-[11px] text-[#8A9BB0] flex items-center gap-1.5"><Car className="w-3.5 h-3.5" /> {s.van_nombre || (s.es_taxi ? 'TAXI 1' : 'Sin movilidad')}</p>
+            <p className="text-[11px] text-[#8A9BB0] flex items-center gap-1.5"><Car className="w-3.5 h-3.5" /> {movilidadActual}</p>
+          </div>
+
+          {/* Asignar desde aquí */}
+          <div className="rounded-2xl bg-[#13171C] border border-[#252D38] p-3 space-y-2.5">
+            <p className="text-[10px] font-black uppercase tracking-wide text-[#8A9BB0]">Asignar</p>
+            <div className="relative">
+              <select value={operarioActual} onChange={e => asignarOperario(e.target.value)} className={campo} aria-label="Operario">
+                <option value="">Sin asignar</option>
+                {operariosDisponibles.map(op => (<option key={op.id} value={op.id}>{nombreOp(op)}</option>))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-[#8A9BB0] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+            <div className="relative">
+              <select value={movilidadActual} onChange={e => cambiarMovilidad(e.target.value)} className={`${campo} !border-amber-600/70 !text-amber-300 uppercase`} aria-label="Movilidad">
+                <optgroup label="Taxis (1 al 5)">
+                  {[1, 2, 3, 4, 5].map(n => (<option key={n} value={`TAXI ${n}`}>TAXI {n}</option>))}
+                </optgroup>
+                <optgroup label="Vans de la flota">
+                  {vehiculosDisponibles.map(v => (<option key={v.id} value={v.nombre}>{v.nombre}</option>))}
+                </optgroup>
+                <option value="Sin movilidad">Sin movilidad</option>
+              </select>
+              <ChevronDown className="w-4 h-4 text-amber-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+            <div className="flex gap-2">
+              <input type="number" min="0" step="1" inputMode="numeric" value={extra} onChange={e => setExtra(e.target.value)} placeholder="Monto extra (S/)" className="flex-1 min-w-0 h-10 px-3 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-amber-400 placeholder-[#4A5A70] focus:outline-none focus:border-amber-500" aria-label="Monto extra" />
+              <button type="button" onClick={guardarExtra} className="px-3 h-10 rounded-xl bg-amber-500 text-slate-950 text-xs font-black cursor-pointer">{extraGuardado ? '✓ Guardado' : 'Guardar extra'}</button>
+            </div>
           </div>
 
           {fila(<Clock className="w-4 h-4" />, 'Hora de llegada', s.hora_estimada || s.horario)}
@@ -111,9 +165,10 @@ export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisp
             <button type="button" onClick={() => onEtiquetar(s)} className="px-2.5 py-0.5 rounded-full border border-dashed border-[#2E3847] text-[10px] font-bold text-[#00CED1] cursor-pointer">+ Etiqueta</button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
+          <div className="grid grid-cols-3 gap-2 pt-1">
             <button type="button" onClick={() => { onClose(); onEdit(s); }} className="py-2.5 rounded-xl bg-[#1E2530] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"><Edit3 className="w-4 h-4" /> Editar</button>
             <button type="button" onClick={() => { onClose(); onShare(s); }} className="py-2.5 rounded-xl bg-[#00CED1] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"><Share2 className="w-4 h-4" /> Compartir</button>
+            <button type="button" onClick={() => { onClose(); onCancel(s.id, s.cliente_nombre); }} className="py-2.5 rounded-xl bg-rose-950/50 border border-rose-800 text-rose-300 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"><Trash2 className="w-4 h-4" /> Eliminar</button>
           </div>
         </div>
       </div>

@@ -442,7 +442,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         <AgendaDetalleModal
           servicio={servicios.find(x => x.id === viendo.id) || viendo}
           operariosDisponibles={operarios}
+          vehiculosDisponibles={vehiculos}
           etiquetas={etiquetasDe(viendo.id)}
+          onCancel={handleCancelarServicio}
           onClose={() => setViendo(null)}
           onEdit={onEditService}
           onShare={onShareService}
