@@ -21,6 +21,7 @@ import {
   DISTRITOS_LIMA 
 } from '../../integrations/supabase-main/services';
 import { fetchOperariosActivos } from '../../integrations/supabase-operators/operators';
+import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { 
   getTodayKey, 
   getMananaKey, 
@@ -32,11 +33,14 @@ import {
 interface CreateServiceViewProps {
   onSuccess: (savedService: any, compartirDirecto: boolean) => void;
   onCancel: () => void;
+  /** Datos ya rellenados desde Agenda rápida */
+  borrador?: BorradorAgenda | null;
 }
 
 export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   onSuccess,
-  onCancel
+  onCancel,
+  borrador
 }) => {
   const catalogo = useMemo(() => getCatalogoPersonalizado(), []);
   const primerCat = catalogo[0] || CATALOGO_DEFAULT[0];
@@ -48,18 +52,18 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const [horaEstimada, setHoraEstimada] = useState<string>('8:30am - 9:30am Aprox');
 
   // 2. Cliente
-  const [telefono, setTelefono] = useState<string>('');
+  const [telefono, setTelefono] = useState<string>(borrador?.telefono || '');
   const [telefonoSecundario, setTelefonoSecundario] = useState<string>('');
-  const [clienteNombre, setClienteNombre] = useState<string>('');
+  const [clienteNombre, setClienteNombre] = useState<string>(borrador?.nombre || '');
   const [clienteEncontrado, setClienteEncontrado] = useState<boolean>(false);
   const [empresaId] = useState<string>(EMPRESAS_DEFAULT[0].id);
   const [canalOrigenId] = useState<string>(CANALES_DEFAULT[0].id);
 
   // 3. Ubicación
-  const [distrito, setDistrito] = useState<string>('Santiago de Surco');
-  const [direccion, setDireccion] = useState<string>('');
-  const [referencia, setReferencia] = useState<string>('');
-  const [linkMaps, setLinkMaps] = useState<string>('');
+  const [distrito, setDistrito] = useState<string>(borrador?.distrito || 'Santiago de Surco');
+  const [direccion, setDireccion] = useState<string>(borrador?.direccion || '');
+  const [referencia, setReferencia] = useState<string>(borrador?.referencia || '');
+  const [linkMaps, setLinkMaps] = useState<string>(borrador?.linkMaps || '');
 
   // 4. Servicios e Ítems
   const [items, setItems] = useState<ItemServicio[]>([
@@ -76,7 +80,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const [descuento, setDescuento] = useState<string>('0');
 
   // 5. Pago
-  const [metodoPago, setMetodoPago] = useState<MetodoPago>('Yape / Plin');
+  const [metodoPago, setMetodoPago] = useState<MetodoPago>(borrador?.metodoPago || 'Yape / Plin');
 
   // 6. Personal (Segundo Supabase) & Flota
   const [operariosDisponibles, setOperariosDisponibles] = useState<Operario[]>([]);

@@ -3,6 +3,7 @@ import { Header } from './components/ui/Header';
 import { BottomNav, NavigationTab } from './components/ui/BottomNav';
 import { AgendaView } from './modules/agenda/AgendaView';
 import { CreateServiceView } from './modules/services/CreateServiceView';
+import type { BorradorAgenda } from './utils/agendaRapida';
 import { PeopleView } from './modules/people/PeopleView';
 import { ServicesCatalogView } from './modules/catalog/ServicesCatalogView';
 import { SettingsView } from './modules/settings/SettingsView';
@@ -18,6 +19,7 @@ import { useEsEscritorio } from './utils/useMediaQuery';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('agenda');
+  const [borrador, setBorrador] = useState<BorradorAgenda | null>(null); // datos de Agenda rápida
   const [sharingService, setSharingService] = useState<ServicioAgenda | null>(null);
   const [editingService, setEditingService] = useState<ServicioAgenda | null>(null);
   const [toast, setToast] = useState<string>('');
@@ -54,6 +56,10 @@ export default function App() {
   const ocultarTabs: NavigationTab[] = esVentas ? ['personas', 'caja', 'ajustes'] : [];
   const puedeVer = (t: NavigationTab) => !ocultarTabs.includes(t);
   const proActivo = Boolean(currentUser) && proMode && esEscritorio && puedeUsarPro;
+
+  useEffect(() => {
+    if (activeTab !== 'crear') setBorrador(null);
+  }, [activeTab]);
 
   useEffect(() => {
     if (ocultarTabs.includes(activeTab)) setActiveTab('agenda');
@@ -213,6 +219,7 @@ export default function App() {
             <AgendaView
               key={refreshKey}
               onNewService={() => setActiveTab('crear')}
+              onAgendaRapida={(b) => { setBorrador(b); setActiveTab('crear'); }}
               onShareService={(svc) => setSharingService(svc)}
               onEditService={(svc) => setEditingService(svc)}
             />
@@ -224,6 +231,7 @@ export default function App() {
 
           {activeTab === 'crear' && (
             <CreateServiceView
+              borrador={borrador}
               onSuccess={handleCreateSuccess}
               onCancel={() => setActiveTab('agenda')}
             />

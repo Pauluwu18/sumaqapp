@@ -1,0 +1,127 @@
+import { MetodoPago } from '../types';
+import { DISTRITOS_LIMA } from '../integrations/supabase-main/services';
+
+/** Datos que se leen del mensaje que rellena el cliente (o el vendedor) para agendar rápido. */
+export interface BorradorAgenda {
+  nombre: string;
+  telefono: string;
+  direccion: string;
+  distrito: string;
+  metodoPago: MetodoPago | '';
+  referencia: string;
+  linkMaps: string;
+}
+
+export const BORRADOR_VACIO: BorradorAgenda = { nombre: '', telefono: '', direccion: '', distrito: '', metodoPago: '', referencia: '', linkMaps: '' };
+
+/** Mensaje que se le envía al cliente para que lo rellene. */
+export const PLANTILLA_DATOS_CLIENTE = `Para terminar de agendar su servicio compártanos los siguientes datos ✨
+
+👤 Nombre completo:
+📞 Número de celular:
+📍 Dirección exacta:
+💰 Método de pago:
+📌 Ubicación actual / referencia (opcional):
+
+Muchas gracias por su preferencia 😊🙌🏻`;
+
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Cada campo se reconoce por su etiqueta; el valor llega hasta la siguiente etiqueta (puede ocupar varias líneas)
+const ETIQUETAS: { clave: keyof BorradorAgenda; re: RegExp }[] = [
+  { clave: 'nombre', re: /nombre(?:\s+completo)?\s*[:：]/i },
+  { clave: 'telefono', re: /(?:n[uú]mero(?:\s+de\s+(?:celular|tel[eé]fono|whats\s*app))?|celular|tel[eé]fono|cel\.?)\s*[:：]/i },
+  { clave: 'direccion', re: /direcci[oó]n(?:\s+exacta)?\s*[:：]/i },
+  { clave: 'metodoPago', re: /m[eé]todo\s+de\s+pago\s*[:：]/i },
+  { clave: 'referencia', re: /ubicaci[oó]n(?:\s+actual)?(?:\s*\/\s*referencia)?(?:\s*\(opcional\))?\s*[:：]|referencia(?:\s*\(opcional\))?\s*[:：]/i }
+];
+
+const limpiar = (v: string) =>
+  v
+    .replace(/muchas\s+gracias[\s\S]*$/i, '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const normalizarTelefono = (v: string): string => {
+  const d = v.replace(/\D/g, '');
+  if (d.length >= 11 && d.startsWith('51')) return d.slice(-9);
+  return d.length > 9 ? d.slice(-9) : d;
+};
+
+const normalizarMetodo = (v: string): MetodoPago | '' => {
+  const t = sinTildes(v);
+  if (/yape|plin/.test(t)) return 'Yape / Plin';
+  if (/efectivo|cash/.test(t)) return 'Efectivo';
+  if (/transfer|banco|bcp|interbank|bbva/.test(t)) return 'Transferencia';
+  if (/tarjeta|visa|master/.test(t)) return 'Tarjeta';
+  return '';
+};
+
+export const detectarDistrito = (texto: string): string => {
+  const t = sinTildes(texto);
+  const reales = DISTRITOS_LIMA.filter(d => d !== 'Otro');
+  // 1) Lo que esté entre paréntesis (ej. "... (Rimac)"): si no es un distrito conocido, no se adivina
+  const paren = [...t.matchAll(/\(([^)]+)\)/g)].map(m => m[1].trim());
+  if (paren.length) {
+    for (const p of paren) {
+      const d = reales.find(x => sinTildes(x) === p);
+      if (d) return d;
+    }
+    return '';
+  }
+  // 2) Sin paréntesis: el distrito suele ir al final, así que gana la mención más tardía
+  //    (evita confundir calles como "Calle Independencia" con el distrito)
+  let mejor = '';
+  let mejorPos = -1;
+  for (const d of reales) {
+    const re = new RegExp(`(^|[^a-z])(${sinTildes(d).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![a-z])`, 'g');
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(t))) {
+      const pos = m.index + m[1].length;
+      if (pos > mejorPos || (pos === mejorPos && d.length > mejor.length)) {
+        mejor = d;
+        mejorPos = pos;
+      }
+    }
+  }
+  return mejor;
+};
+
+export const interpretarAgendaRapida = (texto: string): BorradorAgenda => {
+  const b: BorradorAgenda = { ...BORRADOR_VACIO };
+  if (!texto.trim()) return b;
+
+  const hallazgos: { clave: keyof BorradorAgenda; ini: number; fin: number }[] = [];
+  for (const e of ETIQUETAS) {
+    const m = e.re.exec(texto);
+    if (m) hallazgos.push({ clave: e.clave, ini: m.index, fin: m.index + m[0].length });
+  }
+  hallazgos.sort((a, z) => a.ini - z.ini);
+  hallazgos.forEach((h, i) => {
+    const bruto = texto.slice(h.fin, i + 1 < hallazgos.length ? hallazgos[i + 1].ini : texto.length);
+    const valor = limpiar(bruto);
+    if (h.clave === 'telefono') b.telefono = normalizarTelefono(valor);
+    else if (h.clave === 'metodoPago') b.metodoPago = normalizarMetodo(valor);
+    else if (h.clave === 'referencia') b.referencia = valor;
+    else if (h.clave === 'nombre') b.nombre = valor.replace(/\b\w/g, c => c.toUpperCase()).replace(/\B\w+/g, w => w.toLowerCase());
+    else if (h.clave === 'direccion') b.direccion = valor;
+  });
+
+  // Un enlace de ubicación (Google Maps, WhatsApp) va al campo de link; el resto de la referencia, como texto
+  const url = texto.match(/https?:\/\/[^\s]+/i);
+  if (url) {
+    b.linkMaps = url[0].replace(/[).,;]+$/, '');
+    b.referencia = b.referencia.replace(b.linkMaps, '').replace(/\s+/g, ' ').trim();
+    b.direccion = b.direccion.replace(b.linkMaps, '').replace(/\s+/g, ' ').trim();
+  }
+
+  // Sin etiquetas (mensaje libre): si hay un número de 9 dígitos lo tomamos
+  if (!b.telefono) {
+    const t9 = texto.replace(/[\s-]/g, '').match(/(?:\+?51)?(9\d{8})/);
+    if (t9) b.telefono = t9[1];
+  }
+  b.distrito = detectarDistrito(b.direccion || texto);
+  return b;
+};

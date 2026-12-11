@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
-  Sun, Sunset, Clock 
+  Sun, Sunset, Clock, Zap 
 } from 'lucide-react';
 import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
 import { 
@@ -19,17 +19,22 @@ import { exportarAgendaExcel } from './ExcelExport';
 import { AgendaTableRow } from './AgendaTableRow';
 import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
+import { AgendaRapidaModal } from './AgendaRapidaModal';
+import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
 import { getTodayKey, formatMontoSoles } from '../../utils/businessRules';
 
 interface AgendaViewProps {
   onNewService: () => void;
+  /** Agenda rápida: abre el formulario con los datos que llenó el cliente */
+  onAgendaRapida?: (b: BorradorAgenda) => void;
   onShareService: (svc: ServicioAgenda) => void;
   onEditService: (svc: ServicioAgenda) => void;
 }
 
 export const AgendaView: React.FC<AgendaViewProps> = ({
   onNewService,
+  onAgendaRapida,
   onShareService,
   onEditService
 }) => {
@@ -47,6 +52,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   // Etiquetas (como WhatsApp Business): filtro, hoja para etiquetar y gestión del catálogo
   const { catalogo: etiquetasCatalogo, asignaciones, etiquetasDe } = useEtiquetas();
   const [filtroEtiqueta, setFiltroEtiqueta] = useState<string>('todas'); // 'todas' | 'sin' | id
+  const [rapida, setRapida] = useState(false);
   const [viendo, setViendo] = useState<ServicioAgenda | null>(null);
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
@@ -289,6 +295,18 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <span className="hidden sm:inline">Exportar Excel</span>
             </button>
 
+            {onAgendaRapida && (
+              <button
+                onClick={() => setRapida(true)}
+                className="px-3 py-2 rounded-xl bg-[#00CED1]/15 hover:bg-[#00CED1]/25 border border-[#00CED1]/40 flex items-center gap-1.5 text-[#00CED1] text-xs font-black transition cursor-pointer"
+                title="Agenda rápida: pega lo que rellenó el cliente"
+                aria-label="Agenda rápida"
+              >
+                <Zap className="w-4 h-4" />
+                <span className="hidden sm:inline">Rápida</span>
+              </button>
+            )}
+
             <button
               onClick={onNewService}
               className="px-3.5 py-2 rounded-xl bg-[#00CED1] hover:brightness-110 active:scale-95 text-slate-950 text-xs font-black flex items-center gap-1.5 transition cursor-pointer shadow-md shadow-[#00CED1]/20"
@@ -437,6 +455,10 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           )}
         </div>
       </div>
+
+      {rapida && onAgendaRapida && (
+        <AgendaRapidaModal onClose={() => setRapida(false)} onContinuar={(b) => { setRapida(false); onAgendaRapida(b); }} />
+      )}
 
       {viendo && (
         <AgendaDetalleModal

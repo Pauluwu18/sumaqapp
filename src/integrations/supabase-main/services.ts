@@ -97,7 +97,9 @@ export const DISTRITOS_LIMA = [
   'Ate', 'Lima', 'Santiago de Surco', 'Miraflores', 'San Isidro', 'San Borja',
   'La Molina', 'Magdalena del Mar', 'Jesús María', 'Lince', 'Surquillo',
   'Barranco', 'San Miguel', 'Pueblo Libre', 'Chorrillos', 'Los Olivos',
-  'Independencia', 'San Juan de Miraflores', 'Bellavista', 'La Perla', 'Otro'
+  'Independencia', 'San Juan de Miraflores', 'Bellavista', 'La Perla',
+  'Rímac', 'Breña', 'Comas', 'Carabayllo', 'Puente Piedra', 'El Agustino', 'Santa Anita',
+  'San Luis', 'Villa El Salvador', 'Villa María del Triunfo', 'Chaclacayo', 'Ventanilla', 'Otro'
 ];
 
 // =========================================================================

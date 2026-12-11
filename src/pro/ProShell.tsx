@@ -14,6 +14,7 @@ import { CajaView } from '../modules/caja/CajaView';
 import { SettingsView } from '../modules/settings/SettingsView';
 import { CreateServiceView } from '../modules/services/CreateServiceView';
 import { ProIntro } from './ProIntro';
+import type { BorradorAgenda } from '../utils/agendaRapida';
 import { ChangePasswordModal } from '../components/ui/ChangePasswordModal';
 
 export type ProTab = 'inicio' | 'agendas' | 'clientes' | 'servicios' | 'reportes' | 'finanzas' | 'configuracion' | 'crear';
@@ -51,6 +52,7 @@ export const ProShell: React.FC<ProShellProps> = ({
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [modalPass, setModalPass] = useState(false);
   const [intro, setIntro] = useState(true);
+  const [borrador, setBorrador] = useState<BorradorAgenda | null>(null);
   const terminarIntro = useCallback(() => setIntro(false), []);
   const menuRef = useRef<HTMLDivElement>(null);
   const oscuro = theme === 'dark';
@@ -68,7 +70,7 @@ export const ProShell: React.FC<ProShellProps> = ({
   const crear = tab === 'crear';
   const titulo = crear ? 'Nueva Agenda' : actual?.titulo || '';
   const descripcion = crear ? 'Registra un nuevo servicio para tu cliente' : actual?.descripcion || '';
-  const irANueva = () => setTab('crear');
+  const irANueva = () => { setBorrador(null); setTab('crear'); };
 
   return (
     <div className={`pro-root ${oscuro ? 'pro-dark' : 'pro-light'} min-h-screen flex`}>
@@ -207,7 +209,7 @@ export const ProShell: React.FC<ProShellProps> = ({
         <main className="flex-1 p-7 w-full max-w-[1600px] mx-auto">
           {tab === 'inicio' && <ProInicioView refreshKey={refreshKey} onIr={setTab} onNewService={irANueva} />}
           {tab === 'agendas' && (
-            <ProAgendasView rol={role} refreshKey={refreshKey} onNewService={irANueva} onEditService={onEditService} onShareService={onShareService} onNotify={onNotify} />
+            <ProAgendasView rol={role} refreshKey={refreshKey} onNewService={irANueva} onAgendaRapida={b => { setBorrador(b); setTab('crear'); }} onEditService={onEditService} onShareService={onShareService} onNotify={onNotify} />
           )}
           {tab === 'finanzas' && <ProFinanzasView />}
 
@@ -219,6 +221,7 @@ export const ProShell: React.FC<ProShellProps> = ({
           {tab === 'crear' && (
             <div className="pro-reuse max-w-4xl mx-auto">
               <CreateServiceView
+                borrador={borrador}
                 onSuccess={(saved, compartir) => {
                   setTab('agendas');
                   onCreateSuccess(saved, compartir);

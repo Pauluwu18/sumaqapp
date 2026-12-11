@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   CalendarDays, Users, CheckCircle2, Clock, Search, Plus, Download, Eye, Pencil, CalendarClock,
-  MoreHorizontal, Copy, MessageCircle, Trash2, X, ChevronLeft, ChevronRight, MapPin, RefreshCw, Tag
+  MoreHorizontal, Copy, MessageCircle, Trash2, X, ChevronLeft, ChevronRight, MapPin, RefreshCw, Tag, Zap
 } from 'lucide-react';
 import { ServicioAgenda, EstadoServicio, Cliente } from '../types';
 import {
@@ -11,6 +11,8 @@ import {
 } from '../integrations/supabase-main/services';
 import { exportarAgendaExcel } from '../modules/agenda/ExcelExport';
 import { EtiquetasSheet } from '../modules/agenda/EtiquetasSheet';
+import { AgendaRapidaModal } from '../modules/agenda/AgendaRapidaModal';
+import type { BorradorAgenda } from '../utils/agendaRapida';
 import { useEtiquetas } from '../integrations/supabase-main/etiquetas';
 import {
   ESTADOS, EstadoBadge, StatCard, Variacion, variacion, montoServicio, soles,
@@ -21,6 +23,7 @@ interface ProAgendasViewProps {
   rol: string;
   refreshKey: number;
   onNewService: () => void;
+  onAgendaRapida: (b: BorradorAgenda) => void;
   onEditService: (s: ServicioAgenda) => void;
   onShareService: (s: ServicioAgenda) => void;
   onNotify: (msg: string) => void;
@@ -54,7 +57,7 @@ const telefonoWa = (tel: string) => {
 const iniciales = (nombre: string) => (nombre || '?').trim().charAt(0).toUpperCase();
 const TONOS_AVATAR = ['#1E88E5', '#0B3D91', '#4FC3F7', '#1565C0', '#0288D1'];
 
-export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey, onNewService, onEditService, onShareService, onNotify }) => {
+export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey, onNewService, onAgendaRapida, onEditService, onShareService, onNotify }) => {
   const hoy = fechaLocal();
   const puedeVerTelefono = rol === 'Administrador';
 
@@ -67,6 +70,7 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
   const [pagina, setPagina] = useState(1);
   const { catalogo: etiquetasCat, asignaciones, etiquetasDe } = useEtiquetas();
   const [filtroEtiqueta, setFiltroEtiqueta] = useState('');
+  const [rapida, setRapida] = useState(false);
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
   const [servicios, setServicios] = useState<ServicioAgenda[]>([]);
@@ -308,6 +312,9 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
         <button type="button" onClick={exportar} className="pro-btn-ghost flex items-center gap-2 px-4 py-2.5 text-sm font-bold cursor-pointer">
           <Download className="w-4 h-4 text-[var(--pro-good)]" /> Exportar Excel
         </button>
+        <button type="button" onClick={() => setRapida(true)} className="pro-btn-ghost flex items-center gap-2 px-4 py-2.5 text-sm font-bold cursor-pointer" title="Pega lo que rellenó el cliente">
+          <Zap className="w-4 h-4 text-[var(--pro-accent)]" /> Agenda rápida
+        </button>
         <button type="button" onClick={onNewService} className="pro-btn-primary flex items-center gap-2 px-5 py-2.5 text-sm cursor-pointer">
           <Plus className="w-4 h-4 stroke-[3]" /> Nueva Agenda
         </button>
@@ -540,6 +547,7 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
           </aside>
         </div>
       )}
+      {rapida && <AgendaRapidaModal onClose={() => setRapida(false)} onContinuar={b => { setRapida(false); onAgendaRapida(b); }} />}
       {etiquetando && <EtiquetasSheet servicio={etiquetando === 'gestion' ? null : etiquetando} onClose={() => setEtiquetando(null)} />}
     </div>
   );
