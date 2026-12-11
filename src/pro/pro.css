@@ -241,3 +241,189 @@
 @media (prefers-reduced-motion: reduce) {
   .pro-root .pro-intro-logo, .pro-root .pro-intro-glow, .pro-root .pro-intro-barra span, .pro-root .pro-intro-texto { animation: none; }
 }
+
+/* =========================================================================
+   LIQUID GLASS (solo Modo PRO oscuro) — cristal sutil, sin exagerar.
+   Todo acotado a .pro-root.pro-dark; el diseño original no se toca.
+   ========================================================================= */
+.pro-root.pro-dark {
+  --pro-bg: #050b18;
+  --pro-glass: rgba(16, 36, 74, 0.42);
+  --pro-glass-edge: rgba(255, 255, 255, 0.1);
+  --pro-glass-hi: rgba(255, 255, 255, 0.14);
+  isolation: isolate;
+  background-image:
+    radial-gradient(ellipse 60% 50% at 8% 0%, rgba(30, 136, 229, 0.16), transparent 60%),
+    radial-gradient(ellipse 50% 45% at 95% 10%, rgba(79, 195, 247, 0.1), transparent 60%),
+    radial-gradient(ellipse 55% 50% at 70% 100%, rgba(152, 112, 255, 0.09), transparent 60%);
+  background-attachment: fixed;
+}
+/* Formas de vidrio líquido al fondo: dos manchas difuminadas, estáticas (cero costo de animación) */
+.pro-root.pro-dark::before,
+.pro-root.pro-dark::after {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(70px);
+}
+.pro-root.pro-dark::before {
+  width: 520px; height: 360px; left: 22%; top: 30%;
+  background: linear-gradient(135deg, rgba(30, 136, 229, 0.16), rgba(79, 195, 247, 0.04));
+  transform: rotate(-18deg);
+}
+.pro-root.pro-dark::after {
+  width: 460px; height: 320px; right: 6%; bottom: 4%;
+  background: linear-gradient(135deg, rgba(152, 112, 255, 0.12), rgba(30, 136, 229, 0.05));
+  transform: rotate(14deg);
+}
+
+/* Tarjetas y paneles */
+.pro-dark .pro-card,
+.pro-dark .pro-panel {
+  position: relative;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 45%, rgba(255, 255, 255, 0.03) 100%),
+    var(--pro-glass);
+  border: 1px solid var(--pro-glass-edge);
+  box-shadow:
+    inset 0 1px 0 var(--pro-glass-hi),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
+    0 14px 34px -18px rgba(0, 0, 0, 0.7);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease, filter 0.2s ease;
+}
+/* Sin soporte de backdrop-filter: fondo más sólido para no perder legibilidad */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .pro-dark .pro-card,
+  .pro-dark .pro-panel { background: var(--pro-card); }
+}
+/* Reflejo en la esquina superior (pseudoelemento) */
+.pro-dark .pro-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--glow, #4fc3f7) 14%, transparent), transparent 55%);
+}
+/* Tarjetas dentro de tarjetas: cristal plano (evita blur anidado) */
+.pro-dark .pro-card .pro-card {
+  background: rgba(255, 255, 255, 0.04);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.pro-dark .pro-card .pro-card::before { display: none; }
+
+/* Indicadores principales: cada uno con su luz */
+.pro-dark .pro-kpi {
+  --glow: var(--kpi);
+  border-color: color-mix(in srgb, var(--kpi) 28%, var(--pro-glass-edge));
+  overflow: hidden;
+}
+.pro-dark .pro-kpi::before {
+  background: radial-gradient(110% 90% at 0% 0%, color-mix(in srgb, var(--kpi) 26%, transparent), transparent 60%);
+}
+.pro-dark .pro-kpi::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0; left: -60%;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+  transform: skewX(-18deg);
+  opacity: 0;
+}
+.pro-dark .pro-kpi:hover::after { animation: pro-brillo 0.9s ease; }
+.pro-dark .pro-kpi:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--kpi) 55%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--pro-glass-hi),
+    0 18px 38px -18px color-mix(in srgb, var(--kpi) 45%, #000);
+}
+.pro-dark .pro-kpi:active { transform: scale(0.99); }
+@keyframes pro-brillo {
+  0% { left: -60%; opacity: 0; }
+  30% { opacity: 1; }
+  100% { left: 130%; opacity: 0; }
+}
+.pro-dark .pro-card:not(.pro-kpi):hover { border-color: rgba(255, 255, 255, 0.16); }
+
+/* Barra lateral y encabezado */
+.pro-dark aside {
+  background: linear-gradient(180deg, rgba(14, 32, 66, 0.62), rgba(6, 16, 36, 0.7)) !important;
+  border-right-color: rgba(255, 255, 255, 0.08) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04), 10px 0 40px -24px rgba(0, 0, 0, 0.8);
+}
+.pro-dark header {
+  background: rgba(6, 16, 36, 0.5) !important;
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+.pro-dark .pro-nav-item { transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.12s ease; }
+.pro-dark .pro-nav-item:hover { background: rgba(255, 255, 255, 0.05); }
+.pro-dark .pro-nav-item:active { transform: scale(0.98); }
+.pro-dark .pro-nav-item[aria-current='page'] {
+  background: linear-gradient(135deg, rgba(79, 195, 247, 0.22), rgba(30, 136, 229, 0.08));
+  border-color: rgba(79, 195, 247, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px -10px rgba(79, 195, 247, 0.55);
+}
+.pro-dark .pro-nav-item[aria-current='page'] svg { filter: drop-shadow(0 0 4px rgba(79, 195, 247, 0.55)); }
+
+/* Botones y selectores */
+.pro-dark .pro-btn-ghost,
+.pro-dark .pro-input {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.pro-dark .pro-btn-ghost { transition: background 0.2s ease, border-color 0.2s ease, transform 0.12s ease; }
+.pro-dark .pro-btn-ghost:hover {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
+  border-color: rgba(79, 195, 247, 0.45);
+}
+.pro-dark .pro-btn-ghost:active { transform: scale(0.96); }
+.pro-dark .pro-btn-primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 22px -12px rgba(30, 136, 229, 0.8);
+}
+.pro-dark .pro-input:focus { border-color: rgba(79, 195, 247, 0.6); }
+.pro-dark select.pro-input option { background: #0a1a38; color: #eaf3ff; }
+
+/* Gráficos: barras de cristal con brillo interior */
+.pro-dark .pro-bar {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 12px -2px var(--bar);
+  transition: filter 0.2s ease;
+}
+.pro-dark .pro-bar-a { --bar: rgba(79, 195, 247, 0.55); background: linear-gradient(180deg, rgba(110, 215, 255, 0.9), rgba(30, 136, 229, 0.55)); }
+.pro-dark .pro-bar-p { --bar: rgba(152, 112, 255, 0.5); background: linear-gradient(180deg, rgba(178, 150, 255, 0.9), rgba(120, 80, 235, 0.5)); }
+.pro-dark button:hover > .pro-bar { filter: brightness(1.18); }
+.pro-dark .pro-track {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.pro-dark .pro-fill {
+  position: relative;
+  box-shadow: 0 0 10px -1px var(--fill);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 55%), linear-gradient(90deg, var(--fill-a), var(--fill));
+}
+.pro-dark .pro-fill-good { --fill: #00d68f; --fill-a: #00a36c; }
+.pro-dark .pro-fill-warn { --fill: #ffb547; --fill-a: #d98a1f; }
+.pro-dark .pro-avatar { border: 1.5px solid rgba(255, 255, 255, 0.45); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06), 0 4px 12px -4px rgba(0, 0, 0, 0.6); }
+.pro-dark .pro-table th { background: rgba(255, 255, 255, 0.03); }
+.pro-dark .pro-table tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pro-dark .pro-kpi:hover::after { animation: none; }
+  .pro-dark .pro-kpi:hover { transform: none; }
+}

@@ -81,7 +81,7 @@ const Kpi: React.FC<{
   icon: React.ElementType; tono: string; titulo: string; valor: React.ReactNode; variacion?: React.ReactNode;
   extra?: React.ReactNode; spark?: number[]; onClick?: () => void; cargando: boolean;
 }> = ({ icon: Icon, tono, titulo, valor, variacion: vari, extra, spark, onClick, cargando }) => (
-  <button type="button" onClick={onClick} className="pro-card p-4 text-left flex flex-col gap-2 cursor-pointer hover:border-[var(--pro-primary)] transition-colors pro-fade-in">
+  <button type="button" onClick={onClick} className="pro-card pro-kpi p-4 text-left flex flex-col gap-2 cursor-pointer pro-fade-in" style={{ ["--kpi" as string]: tono }}>
     <div className="flex items-center gap-3">
       <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `color-mix(in srgb, ${tono} 16%, transparent)`, color: tono }}>
         <Icon className="w-5 h-5" />
@@ -397,8 +397,8 @@ export const ProInicioView: React.FC<Props> = ({ refreshKey, onIr }) => {
                       className={`flex-1 min-w-0 h-full flex items-end justify-center gap-[2px] cursor-pointer rounded-t transition-colors ${sel === c.clave ? 'bg-[color-mix(in_srgb,var(--pro-primary)_16%,transparent)]' : 'hover:bg-[color-mix(in_srgb,var(--pro-primary)_8%,transparent)]'}`}
                       aria-label={`${c.etiqueta}: ingresos ${soles(c.ingresos)}, gastos ${soles(c.gastos)}`}
                     >
-                      <span className="w-full max-w-[18px] rounded-t bg-[var(--pro-accent)]" style={{ height: `${(c.ingresos / maxCol) * 100}%`, minHeight: c.ingresos ? 2 : 0 }} />
-                      <span className="w-full max-w-[18px] rounded-t bg-[var(--pro-purple)]" style={{ height: `${(c.gastos / maxCol) * 100}%`, minHeight: c.gastos ? 2 : 0 }} />
+                      <span className="pro-bar pro-bar-a w-full max-w-[18px] rounded-t bg-[var(--pro-accent)]" style={{ height: `${(c.ingresos / maxCol) * 100}%`, minHeight: c.ingresos ? 2 : 0 }} />
+                      <span className="pro-bar pro-bar-p w-full max-w-[18px] rounded-t bg-[var(--pro-purple)]" style={{ height: `${(c.gastos / maxCol) * 100}%`, minHeight: c.gastos ? 2 : 0 }} />
                     </button>
                   ))}
                 </div>
@@ -441,8 +441,8 @@ export const ProInicioView: React.FC<Props> = ({ refreshKey, onIr }) => {
                         {r.margen === null ? 'Sin costos registrados' : `Margen: ${r.margen.toFixed(0)}%`}
                       </span>
                     </div>
-                    <div className="h-2 rounded-full bg-[var(--pro-panel)] overflow-hidden">
-                      <div className="h-full rounded-full bg-[var(--pro-good)]" style={{ width: `${r.margen === null ? 0 : Math.max(2, Math.min(100, r.margen))}%` }} />
+                    <div className="h-2 rounded-full pro-track overflow-hidden">
+                      <div className="pro-fill pro-fill-good h-full rounded-full bg-[var(--pro-good)]" style={{ width: `${r.margen === null ? 0 : Math.max(2, Math.min(100, r.margen))}%` }} />
                     </div>
                   </button>
                   {abierto === r.nombre && (
@@ -503,7 +503,7 @@ export const ProInicioView: React.FC<Props> = ({ refreshKey, onIr }) => {
                 <li key={o.id}>
                   <button type="button" onClick={() => setOpAbierto(opAbierto === o.id ? null : o.id)} className="w-full text-left cursor-pointer">
                     <div className="flex items-center gap-2.5">
-                      <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style={{ background: o.color || 'var(--pro-primary)' }}>
+                      <span className="pro-avatar w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0" style={{ background: o.color || 'var(--pro-primary)' }}>
                         {o.nombre.charAt(0).toUpperCase()}
                       </span>
                       <div className="flex-1 min-w-0">
@@ -511,9 +511,9 @@ export const ProInicioView: React.FC<Props> = ({ refreshKey, onIr }) => {
                           <span className="font-bold text-[var(--pro-text)] truncate">{o.nombre}</span>
                           <span className="text-[var(--pro-muted)] shrink-0 tabular-nums">{o.finalizados}/{o.asignados} serv.</span>
                         </div>
-                        <div className="h-2 rounded-full bg-[var(--pro-panel)] overflow-hidden mt-1 flex">
-                          <div className="h-full bg-[var(--pro-good)]" style={{ width: `${(o.finalizados / maxAsignados) * 100}%` }} />
-                          <div className="h-full bg-[var(--pro-warn)]" style={{ width: `${(o.pendientes / maxAsignados) * 100}%` }} />
+                        <div className="h-2 rounded-full pro-track overflow-hidden mt-1 flex">
+                          <div className="pro-fill pro-fill-good h-full bg-[var(--pro-good)]" style={{ width: `${(o.finalizados / maxAsignados) * 100}%` }} />
+                          <div className="pro-fill pro-fill-warn h-full bg-[var(--pro-warn)]" style={{ width: `${(o.pendientes / maxAsignados) * 100}%` }} />
                         </div>
                       </div>
                     </div>

@@ -37,6 +37,7 @@ export const Donut: React.FC<{ porciones: Porcion[]; seleccion: string | null; o
     <div className="relative w-36 h-36 shrink-0">
       <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
         <circle cx="70" cy="70" r={r} fill="none" stroke="var(--pro-panel)" strokeWidth={18} />
+        <circle cx="70" cy="70" r={40} fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.1)" strokeWidth={1} />
         {total > 0 &&
           porciones.map(p => {
             const largo = (p.valor / total) * c;
@@ -52,6 +53,7 @@ export const Donut: React.FC<{ porciones: Porcion[]; seleccion: string | null; o
                 strokeDasharray={`${Math.max(largo - 2, 0)} ${c}`}
                 strokeDashoffset={-acum}
                 className="cursor-pointer transition-all"
+                style={{ filter: `drop-shadow(0 0 4px ${p.color}88)` }}
                 opacity={seleccion && seleccion !== p.clave ? 0.35 : 1}
                 onClick={() => onSeleccion(seleccion === p.clave ? null : p.clave)}
               >
