@@ -324,7 +324,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </div>
 
         {/* 2. Pestañas de Turno con Barra Indicadora Turquesa (Idéntico a captura SUMAQ) */}
-        <div className="flex items-center border-b border-[#252D38] -mx-4 px-4 gap-5 pt-1 overflow-x-auto [scrollbar-width:none]">
+        <div className="flex items-center border-b border-[#252D38] -mx-4 px-4 gap-5 pt-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TURNOS.map(t => ({ id: t, label: t, count: conteoTurno(t) })).map(t => {
             const isActive = filtroTurno === t.id;
             return (
@@ -357,7 +357,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </div>
 
         {/* Filtro por etiquetas (como en WhatsApp Business) + botón de distrito */}
-        <div className="flex items-center gap-2 overflow-x-auto -mx-4 px-4 pb-0.5 [scrollbar-width:none]">
+        <div className="flex items-center gap-2 overflow-x-auto -mx-4 px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <label className={`relative shrink-0 inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer ${filtroDistrito ? 'bg-[#00CED1]/15 border-[#00CED1]/60 text-[#00CED1]' : 'bg-transparent border-[#2E3847] text-[#8A9BB0] hover:text-[#F0F4F8]'}`} title="Filtrar por distrito">
             <MapPin className="w-3.5 h-3.5" />
             <select

@@ -17,6 +17,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   agendaBadgeCount = 0,
   ocultar = []
 }) => {
+  // Con pocas pestañas (perfil Ventas) el botón + queda en el centro: Agenda · + · Servicios
+  const soloDos = ocultar.includes('personas') && ocultar.includes('caja');
+
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#111418]/95 backdrop-blur-xl border-t border-[#252D38] shadow-2xl max-w-lg lg:max-w-xl mx-auto safe-area-bottom rounded-t-2xl lg:rounded-t-3xl">
       <div className="flex items-center justify-around h-16 px-1">
@@ -44,7 +47,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <button
           type="button"
           onClick={() => onChangeTab('servicios')}
-          className={`flex-1 flex flex-col items-center justify-center py-1 transition-all cursor-pointer ${
+          className={`${soloDos ? 'order-last ' : ''}flex-1 flex flex-col items-center justify-center py-1 transition-all cursor-pointer ${
             activeTab === 'servicios' ? 'text-[#00CED1] font-bold' : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
           }`}
         >
