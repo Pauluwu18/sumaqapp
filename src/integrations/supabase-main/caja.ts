@@ -366,3 +366,22 @@ export const procesarFoto = async (
 
   return new Promise(resolve => canvas.toBlob(b => resolve(b || file), 'image/jpeg', 0.8));
 };
+
+// ---------------- Tiempo real: ver al instante lo que registran otros celulares ----------------
+export const suscribirCaja = (onCambio: () => void): (() => void) => {
+  const supa = getMainSupabase();
+  if (!supa) return () => {};
+  try {
+    const canal = supa
+      .channel('sumaq_caja_realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: TABLA }, () => onCambio())
+      .subscribe();
+    return () => {
+      try {
+        supa.removeChannel(canal);
+      } catch {}
+    };
+  } catch {
+    return () => {};
+  }
+};

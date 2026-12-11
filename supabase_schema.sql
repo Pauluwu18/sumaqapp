@@ -147,3 +147,14 @@ DROP POLICY IF EXISTS "Caja fotos actualizar" ON storage.objects;
 CREATE POLICY "Caja fotos actualizar" ON storage.objects FOR UPDATE USING (bucket_id = 'caja-fotos');
 DROP POLICY IF EXISTS "Caja fotos borrar" ON storage.objects;
 CREATE POLICY "Caja fotos borrar" ON storage.objects FOR DELETE USING (bucket_id = 'caja-fotos');
+
+-- Tiempo real: los movimientos aparecen al instante en todos los celulares
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND tablename = 'movimientos_caja'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE movimientos_caja;
+  END IF;
+END $$;
