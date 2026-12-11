@@ -6,8 +6,11 @@ import { getMainSupabase } from './client';
 // poder iniciar sesión sin conexión. La clave nunca se guarda en texto plano.
 // =========================================================================
 
-export type RolPerfil = 'Administrador' | 'Asistente';
-export const ROLES: RolPerfil[] = ['Asistente', 'Administrador'];
+export type RolPerfil = 'Administrador' | 'Ventas';
+export const ROLES: RolPerfil[] = ['Ventas', 'Administrador'];
+// Perfiles creados antes del rol Ventas se llamaban Asistente
+const normalizarRol = (r: string): RolPerfil => (r === 'Administrador' ? 'Administrador' : 'Ventas');
+const normalizar = (p: Perfil): Perfil => ({ ...p, rol: normalizarRol(p.rol as string) });
 
 export interface Perfil {
   id: string;
@@ -29,7 +32,7 @@ export const USUARIO_RESERVADO = 'admin';
 
 const leerCache = (): Perfil[] => {
   try {
-    return JSON.parse(localStorage.getItem(LS_CACHE) || '[]');
+    return (JSON.parse(localStorage.getItem(LS_CACHE) || '[]') as Perfil[]).map(normalizar);
   } catch {
     return [];
   }
@@ -54,7 +57,7 @@ export const fetchPerfiles = async (): Promise<Perfil[]> => {
   if (!supa) return leerCache();
   const { data, error } = await supa.from(TABLA).select('*').order('created_at', { ascending: true });
   if (error) throw error;
-  const lista = (data || []) as Perfil[];
+  const lista = ((data || []) as Perfil[]).map(normalizar);
   guardarCache(lista);
   return lista;
 };

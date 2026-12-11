@@ -215,7 +215,7 @@ export const ProShell: React.FC<ProShellProps> = ({
           {tab === 'clientes' && <div className="pro-reuse max-w-5xl"><PeopleView subtabInicial="clientes" /></div>}
           {tab === 'servicios' && <div className="pro-reuse max-w-5xl"><ServicesCatalogView /></div>}
           {tab === 'reportes' && <div className="pro-reuse"><CajaView usuario={username} onNotify={onNotify} /></div>}
-          {tab === 'configuracion' && <div className="pro-reuse max-w-3xl"><SettingsView gestionarPerfiles={role === 'Administrador' ? { actor: username } : null} /></div>}
+          {tab === 'configuracion' && <div className="pro-reuse max-w-3xl"><SettingsView gestionarPerfiles={username === 'ADMIN' ? { actor: username } : null} /></div>}
           {tab === 'crear' && (
             <div className="pro-reuse max-w-4xl mx-auto">
               <CreateServiceView

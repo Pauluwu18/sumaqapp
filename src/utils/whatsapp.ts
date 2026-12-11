@@ -46,7 +46,8 @@ export const formatearPrecioLimpio = (monto: number): string => {
  * Precio 🏷️: S/140
  * Método de pago💰: Yape o Plin
  */
-export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
+const armarMensajeAgenda = (svc: ServicioAgenda, destino: 'operario' | 'cliente'): string => {
+  const esCliente = destino === 'cliente';
   const fechaStr = formatearFechaEspanol(svc.fecha);
   const horaStr = svc.hora_estimada || svc.horario || 'Por coordinar';
 
@@ -83,18 +84,26 @@ export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
     precioTexto = `~${formatearPrecioLimpio(subtotal)}~ ${precioFinalStr}`;
   }
 
-  // Método de pago (Yape / Plin -> Yape o Plin)
-  let metodoPago = svc.metodo_pago;
+  // Método de pago: al operario "Yape o Plin"; al cliente "Yape / Plin o efectivo"
+  let metodoPago: string = svc.metodo_pago;
   if (metodoPago === 'Yape / Plin') {
-    metodoPago = 'Yape o Plin' as any;
+    metodoPago = esCliente ? 'Yape / Plin o efectivo' : 'Yape o Plin';
   }
 
   const lineas = [
     `Fecha 📆: ${fechaStr}`,
     `Hora de llegada⌚: ${horaStr}`,
     `Nombre 📛: ${svc.cliente_nombre}`,
-    `Dirección 🧭: ${direccionCompleta}`,
   ];
+
+  // El cliente recibe su teléfono en la plantilla; el operario nunca lo ve
+  if (esCliente) {
+    const telefonoTexto = (svc.telefono_secundario && svc.telefono_secundario.trim())
+      ? `${svc.telefono} / ${svc.telefono_secundario.trim()}`
+      : svc.telefono;
+    lineas.push(`Teléfono📱: ${telefonoTexto}`);
+  }
+  lineas.push(`Dirección 🧭: ${direccionCompleta}`);
 
   // REQUISITO: Que NO se genere un link de dirección si no hay uno agendado
   if (svc.link_maps && svc.link_maps.trim().startsWith('http')) {
@@ -104,10 +113,11 @@ export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
   lineas.push(
     `Servicio 🧽: ${servicioTexto}`,
     `Precio 🏷️: ${precioTexto}`,
-    `Método de pago💰: ${metodoPago}`
+    esCliente ? `Método de pago 💰: ${metodoPago}` : `Método de pago💰: ${metodoPago}`
   );
 
-  if (svc.comentarios && svc.comentarios.trim()) {
+  // Las observaciones internas solo van al operario
+  if (!esCliente && svc.comentarios && svc.comentarios.trim()) {
     lineas.push(`Observaciones 📝: ${svc.comentarios.trim()}`);
   }
 
@@ -117,9 +127,10 @@ export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
 /**
  * Plantilla de confirmación para el cliente
  */
-export const generarMensajeWhatsAppCliente = (svc: ServicioAgenda): string => {
-  return generarOrdenWhatsAppOperario(svc);
-};
+export const generarMensajeWhatsAppCliente = (svc: ServicioAgenda): string => armarMensajeAgenda(svc, 'cliente');
+
+/** Plantilla para el operario: igual, pero sin el teléfono del cliente */
+export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => armarMensajeAgenda(svc, 'operario');
 
 export const abrirWhatsApp = (telefono: string, mensaje: string) => {
   const clean = telefono.replace(/\D/g, '');

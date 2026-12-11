@@ -13,6 +13,10 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Fondo oscuro detrás de la barra de notificaciones y de navegación -->
+        <item name="android:windowBackground">@color/sumaqFondo</item>
+        <item name="android:statusBarColor">@color/sumaqFondo</item>
+        <item name="android:navigationBarColor">@color/sumaqFondo</item>
     </style>
 
 

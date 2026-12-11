@@ -47,15 +47,17 @@ export default function App() {
   const esEscritorio = useEsEscritorio();
   const [proMode, setProMode] = useState<boolean>(() => leerModoPro(currentUser?.username));
   const puedeUsarPro = currentUser?.role === 'Administrador';
-  // Permisos por rol: el Asistente solo usa Agenda, Personas y Caja
-  const esAdmin = currentUser?.role === 'Administrador';
-  const TABS_OCULTAS_ASISTENTE: NavigationTab[] = ['servicios', 'ajustes'];
-  const ocultarTabs: NavigationTab[] = esAdmin ? [] : TABS_OCULTAS_ASISTENTE;
+  // Permisos por rol: Ventas solo ve Agenda y Servicios (y puede agendar); Administrador ve todo.
+  // Solo el usuario ADMIN integrado gestiona perfiles.
+  const esVentas = currentUser?.role === 'Ventas';
+  const esSuperAdmin = currentUser?.username === 'ADMIN';
+  const ocultarTabs: NavigationTab[] = esVentas ? ['personas', 'caja', 'ajustes'] : [];
+  const puedeVer = (t: NavigationTab) => !ocultarTabs.includes(t);
   const proActivo = Boolean(currentUser) && proMode && esEscritorio && puedeUsarPro;
 
   useEffect(() => {
     if (ocultarTabs.includes(activeTab)) setActiveTab('agenda');
-  }, [activeTab, esAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeTab, esVentas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sesiones de perfiles creados por el admin: si lo desactivaron/eliminaron o cambió su rol, se aplica al instante
   useEffect(() => {
@@ -188,7 +190,7 @@ export default function App() {
             setRefreshKey(prev => prev + 1);
             showNotification('🔄 Agenda sincronizada');
           }}
-          onOpenSettings={() => (esAdmin ? setActiveTab('ajustes') : showNotification('Configuración solo para administradores'))}
+          onOpenSettings={() => (puedeVer('ajustes') ? setActiveTab('ajustes') : showNotification('Configuración no disponible para tu perfil'))}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onLogout={handleLogout}
@@ -216,7 +218,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'servicios' && esAdmin && (
+          {activeTab === 'servicios' && puedeVer('servicios') && (
             <ServicesCatalogView />
           )}
 
@@ -227,16 +229,16 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'personas' && (
+          {activeTab === 'personas' && puedeVer('personas') && (
             <PeopleView />
           )}
 
-          {activeTab === 'caja' && (
+          {activeTab === 'caja' && puedeVer('caja') && (
             <CajaView usuario={currentUser.username} onNotify={showNotification} />
           )}
 
-          {activeTab === 'ajustes' && esAdmin && (
-            <SettingsView gestionarPerfiles={{ actor: currentUser.username }} />
+          {activeTab === 'ajustes' && puedeVer('ajustes') && (
+            <SettingsView gestionarPerfiles={esSuperAdmin ? { actor: currentUser.username } : null} />
           )}
         </main>
 

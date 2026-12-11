@@ -3,8 +3,8 @@ import { UserPlus, Users, Trash2, KeyRound, Power, Eye, EyeOff, ShieldCheck } fr
 import { Perfil, RolPerfil, ROLES, fetchPerfiles, crearPerfil, actualizarPerfil, cambiarClavePerfil, eliminarPerfil } from '../../integrations/supabase-main/perfiles';
 
 const DESCRIPCION: Record<RolPerfil, string> = {
-  Asistente: 'Agenda, Personas y Caja. Sin Servicios, Configuración ni perfiles.',
-  Administrador: 'Acceso total, incluida la gestión de perfiles.'
+  Ventas: 'En el celular solo ve Agenda y Servicios.',
+  Administrador: 'Ve todo, en la app y en la web de PC. No crea perfiles.'
 };
 
 const input = 'w-full px-3 py-2 rounded-xl bg-[#111418] border border-[#252D38] text-xs font-bold text-[#F0F4F8] placeholder-[#4A5A70] focus:outline-none focus:border-[#00CED1]';
@@ -18,7 +18,7 @@ export const PerfilesManager: React.FC<{ actor: string }> = ({ actor }) => {
 
   const [usuario, setUsuario] = useState('');
   const [nombre, setNombre] = useState('');
-  const [rol, setRol] = useState<RolPerfil>('Asistente');
+  const [rol, setRol] = useState<RolPerfil>('Ventas');
   const [clave, setClave] = useState('');
   const [ver, setVer] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -59,7 +59,7 @@ export const PerfilesManager: React.FC<{ actor: string }> = ({ actor }) => {
     setGuardando(true);
     await accion(async () => {
       await crearPerfil({ username: usuario, nombre, rol, clave, creadoPor: actor });
-      setUsuario(''); setNombre(''); setClave(''); setRol('Asistente'); setAbierto(false);
+      setUsuario(''); setNombre(''); setClave(''); setRol('Ventas'); setAbierto(false);
     }, '✅ Perfil creado');
     setGuardando(false);
   };
@@ -80,7 +80,7 @@ export const PerfilesManager: React.FC<{ actor: string }> = ({ actor }) => {
           <UserPlus className="w-3.5 h-3.5" /> {abierto ? 'Cerrar' : 'Nuevo perfil'}
         </button>
       </div>
-      <p className="text-[11px] text-[#8A9BB0] leading-relaxed">Solo los administradores crean, desactivan o eliminan perfiles. El usuario ADMIN integrado no se puede modificar desde aquí.</p>
+      <p className="text-[11px] text-[#8A9BB0] leading-relaxed">Solo el usuario ADMIN crea, desactiva o elimina perfiles. Ventas ve Agenda y Servicios; Administrador ve todo.</p>
 
       {error && <p className="p-2 rounded-lg bg-rose-950/70 border border-rose-800 text-rose-300 text-[11px] font-bold">{error}</p>}
       {aviso && <p className="p-2 rounded-lg bg-emerald-950/70 border border-emerald-800 text-emerald-300 text-[11px] font-bold">{aviso}</p>}
