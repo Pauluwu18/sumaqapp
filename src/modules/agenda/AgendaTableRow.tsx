@@ -167,7 +167,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
       style={{ WebkitTouchCallout: 'none' } as React.CSSProperties}
       onDragOver={(e) => onDragOver(e, index)}
       onDrop={(e) => onDrop(e, index)}
-      className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl px-2.5 py-2 lg:px-4 lg:py-3 transition-all ${
+      className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl px-2.5 py-1.5 lg:px-4 lg:py-3 transition-all ${
         isDragging 
           ? 'opacity-35 border-dashed border-[#00CED1] scale-[0.99] shadow-xl' 
           : isDragOverTarget
@@ -191,34 +191,33 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
-          className="w-7 h-9 flex items-center justify-center rounded-lg text-[#00CED1]/80 active:bg-[#00CED1]/20 shrink-0 touch-none select-none -ml-1"
+          className="w-6 h-8 flex items-center justify-center rounded-lg text-[#00CED1]/80 active:bg-[#00CED1]/20 shrink-0 touch-none select-none -ml-1"
           aria-label="Arrastrar fila"
         >
           <GripVertical className="w-4 h-4" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="font-extrabold text-[#F0F4F8] text-[13px] uppercase tracking-tight truncate">{servicio.cliente_nombre}</span>
-            <span className="text-[11px] font-bold text-[#00CED1] shrink-0">{(servicio.hora_estimada || servicio.horario || '').replace(/\s*aprox\.?/i, '')}</span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[11px] text-[#8A9BB0] truncate">{servicio.distrito ? `${servicio.distrito} · ` : ''}{servicio.servicio_detalle}</span>
-            <span className="text-[11px] font-black text-emerald-400 font-mono shrink-0">S/ {formatMontoSoles((Number(servicio.precio_final) || 0) + (Number(servicio.monto_extra) || 0))}</span>
-          </div>
-          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] min-w-0">
-            <span className={`font-bold truncate ${operarioActualId ? 'text-[#F0F4F8]' : 'text-amber-400'}`}>
-              {(() => { const o = (servicio.operarios && servicio.operarios[0]) || operariosDisponibles.find(x => x.id === operarioActualId); return o ? (o.nombres || o.nombre_completo || '').split(' ')[0] : 'Sin asignar'; })()}
+          <div className="flex items-center justify-between gap-2 leading-tight">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span className="font-extrabold text-[#F0F4F8] text-[12.5px] uppercase tracking-tight truncate">{servicio.cliente_nombre}</span>
+              {etiquetas.slice(0, 3).map(et => (
+                <i key={et.id} title={et.nombre} className="w-2 h-2 rounded-full shrink-0" style={{ background: et.color }} />
+              ))}
             </span>
-            <span className="text-[#4A5A70]">·</span>
-            <span className="font-bold uppercase text-amber-300/90 shrink-0">{movilidadActual}</span>
-            {etiquetas.length > 0 && (
-              <span className="ml-auto flex items-center gap-1 shrink-0">
-                {etiquetas.slice(0, 3).map(et => (
-                  <span key={et.id} className="max-w-[84px] truncate px-1.5 rounded-full border text-[9px] font-bold text-[#F0F4F8]" style={{ borderColor: `${et.color}88`, background: `${et.color}22` }}>{et.nombre}</span>
-                ))}
-                {etiquetas.length > 3 && <span className="text-[9px] text-[#8A9BB0]">+{etiquetas.length - 3}</span>}
+            <span className="flex items-baseline gap-2 shrink-0">
+              <span className="text-[10.5px] font-bold text-[#00CED1]">{(servicio.hora_estimada || servicio.horario || '').replace(/\s*aprox\.?/i, '').split(' - ')[0]}</span>
+              <span className="text-[11px] font-black text-emerald-400 font-mono">S/ {formatMontoSoles((Number(servicio.precio_final) || 0) + (Number(servicio.monto_extra) || 0))}</span>
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[10.5px] leading-tight mt-px">
+            <span className="text-[#8A9BB0] truncate">{servicio.distrito ? `${servicio.distrito} · ` : ''}{servicio.servicio_detalle}</span>
+            <span className="flex items-center gap-1 shrink-0 text-[10px]">
+              <span className={`font-bold ${operarioActualId ? 'text-[#F0F4F8]' : 'text-amber-400'}`}>
+                {(() => { const o = (servicio.operarios && servicio.operarios[0]) || operariosDisponibles.find(x => x.id === operarioActualId); return o ? (o.nombres || o.nombre_completo || '').split(' ')[0] : 'Sin asignar'; })()}
               </span>
-            )}
+              <span className="text-[#4A5A70]">·</span>
+              <span className="font-bold uppercase text-amber-300/90">{movilidadActual}</span>
+            </span>
           </div>
         </div>
       </div>

@@ -420,7 +420,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </div>
 
         {/* 4. Lista de Filas Reordenables */}
-        <div className="space-y-2 lg:space-y-1.5 pt-2 lg:pt-0">
+        <div className="space-y-1.5 lg:space-y-1.5 pt-1.5 lg:pt-0">
           {cargando ? (
             <div className="py-24 text-center text-xs text-[#8A9BB0] space-y-2">
               <RefreshCw className="w-6 h-6 animate-spin mx-auto text-[#00CED1]" />
