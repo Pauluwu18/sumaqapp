@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { RefreshCw, Moon, Sun, KeyRound, LogOut, Check, X, ShieldAlert } from 'lucide-react';
+import { RefreshCw, Moon, Sun, KeyRound, LogOut, Sparkles } from 'lucide-react';
+import { ChangePasswordModal } from './ChangePasswordModal';
 
 interface HeaderProps {
   onRefresh?: () => void;
@@ -10,6 +11,8 @@ interface HeaderProps {
   onLogout: () => void;
   username?: string;
   role?: string;
+  proMode?: boolean;
+  onToggleProMode?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({ 
@@ -20,14 +23,12 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme,
   onLogout,
   username = 'ADMIN',
-  role = 'Administrador'
+  role = 'Administrador',
+  proMode = false,
+  onToggleProMode
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [modalPassword, setModalPassword] = useState(false);
-  const [newPass, setNewPass] = useState('');
-  const [confirmPass, setConfirmPass] = useState('');
-  const [passError, setPassError] = useState('');
-  const [passSuccess, setPassSuccess] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Cerrar menú al hacer clic afuera
@@ -44,27 +45,6 @@ export const Header: React.FC<HeaderProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [menuOpen]);
-
-  const handleGuardarContrasena = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPassError('');
-    if (!newPass.trim()) {
-      setPassError('Ingresa una contraseña válida');
-      return;
-    }
-    if (newPass !== confirmPass) {
-      setPassError('Las contraseñas no coinciden');
-      return;
-    }
-    localStorage.setItem('sumaq_admin_password', newPass);
-    setPassSuccess(true);
-    setTimeout(() => {
-      setPassSuccess(false);
-      setModalPassword(false);
-      setNewPass('');
-      setConfirmPass('');
-    }, 1200);
-  };
 
   const isDarkMode = theme === 'dark';
 
@@ -147,7 +127,35 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
 
-              {/* 2. Cambiar contraseña */}
+              {/* 2. Toggle Modo PRO (solo cambia la vista de escritorio) */}
+              {onToggleProMode && (
+                <div className="hidden lg:flex items-center justify-between py-1">
+                  <div className="flex items-center gap-2 text-[#F0F4F8] font-bold">
+                    <Sparkles className={`w-4 h-4 ${proMode ? 'text-[#1E88E5]' : 'text-[#8A9BB0]'}`} />
+                    <span className="flex flex-col leading-tight">
+                      <span>Modo PRO</span>
+                      <span className="text-[9px] font-semibold text-[#8A9BB0]">{proMode ? 'Activado · escritorio' : 'Vista de escritorio'}</span>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleProMode}
+                    className={`w-11 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors duration-200 ${
+                      proMode ? 'bg-[#1E88E5]' : 'bg-[#3E4A5B]'
+                    }`}
+                    aria-label="Activar o desactivar Modo PRO"
+                    aria-pressed={proMode}
+                  >
+                    <div
+                      className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform duration-200 ${
+                        proMode ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
+              {/* 3. Cambiar contraseña */}
               <div>
                 <button
                   type="button"
@@ -162,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
 
-              {/* 3. Cerrar sesión */}
+              {/* 4. Cerrar sesión */}
               <div className="border-t border-[#252D38] pt-2">
                 <button
                   type="button"
@@ -207,83 +215,7 @@ export const Header: React.FC<HeaderProps> = ({
       </header>
 
       {/* MODAL PARA CAMBIAR CONTRASEÑA */}
-      {modalPassword && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 animate-in fade-in">
-          <form 
-            onSubmit={handleGuardarContrasena}
-            className="w-full max-w-sm bg-[#181D22] border border-[#2E3847] rounded-2xl p-5 space-y-3.5 shadow-2xl text-left"
-          >
-            <div className="flex items-center justify-between border-b border-[#252D38] pb-2">
-              <h4 className="text-xs font-black text-[#F0F4F8] uppercase tracking-wide">
-                Cambiar Contraseña — {username}
-              </h4>
-              <button
-                type="button"
-                onClick={() => setModalPassword(false)}
-                className="text-[#8A9BB0] hover:text-[#F0F4F8] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {passError && (
-              <p className="p-2 rounded-lg bg-rose-950/70 border border-rose-800 text-rose-300 text-[11px] font-bold">
-                {passError}
-              </p>
-            )}
-
-            {passSuccess && (
-              <p className="p-2 rounded-lg bg-emerald-950/70 border border-emerald-800 text-emerald-300 text-[11px] font-bold flex items-center gap-1.5">
-                <Check className="w-4 h-4" /> ¡Contraseña actualizada con éxito!
-              </p>
-            )}
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold text-[#8A9BB0] uppercase">
-                Nueva Contraseña
-              </label>
-              <input
-                type="password"
-                required
-                value={newPass}
-                onChange={(e) => setNewPass(e.target.value)}
-                placeholder="Ingresa nueva contraseña"
-                className="w-full px-3 py-2 text-xs font-bold bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] focus:border-[#00CED1] focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold text-[#8A9BB0] uppercase">
-                Confirmar Contraseña
-              </label>
-              <input
-                type="password"
-                required
-                value={confirmPass}
-                onChange={(e) => setConfirmPass(e.target.value)}
-                placeholder="Repite la contraseña"
-                className="w-full px-3 py-2 text-xs font-bold bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] focus:border-[#00CED1] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setModalPassword(false)}
-                className="flex-1 py-2 bg-[#111418] hover:bg-[#252D38] text-[#8A9BB0] text-xs font-bold rounded-xl border border-[#252D38] cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="flex-1 py-2 bg-[#00CED1] hover:brightness-110 text-slate-950 text-xs font-black rounded-xl cursor-pointer"
-              >
-                Guardar
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {modalPassword && <ChangePasswordModal username={username} onClose={() => setModalPassword(false)} />}
     </>
   );
 };

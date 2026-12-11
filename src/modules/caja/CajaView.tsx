@@ -12,6 +12,7 @@ import {
 } from '../../integrations/supabase-main/caja';
 import { getOperariosCacheados, fetchOperariosActivos } from '../../integrations/supabase-operators/operators';
 import { exportarCajaExcel } from './CajaExcel';
+import { useEsEscritorio } from '../../utils/useMediaQuery';
 
 interface CajaViewProps {
   usuario: string;
@@ -41,19 +42,6 @@ const finDeMes = (iso: string) => {
 const nombresOperarios = (ops: { nombres?: string; nombre_completo?: string }[]): string[] =>
   [...new Set(ops.map(o => (o.nombres || o.nombre_completo || '').trim()).filter(Boolean))];
 const soles = (n: number) => `S/ ${n.toFixed(2)}`;
-
-// En PC (pantalla ancha) el registro va en una ventana flotante
-const MEDIA_PC = '(min-width: 1024px)';
-const useEsPC = () => {
-  const [esPC, setEsPC] = useState(() => typeof window !== 'undefined' && window.matchMedia(MEDIA_PC).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(MEDIA_PC);
-    const cambio = () => setEsPC(mq.matches);
-    mq.addEventListener('change', cambio);
-    return () => mq.removeEventListener('change', cambio);
-  }, []);
-  return esPC;
-};
 
 // Miniatura que resuelve la foto (Supabase o copia local)
 const FotoMovimiento: React.FC<{ mov: MovimientoCaja; className: string; onClick?: () => void }> = ({ mov, className, onClick }) => {
@@ -99,7 +87,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
   const [expHasta, setExpHasta] = useState(fechaLocalHoy());
   const [exportando, setExportando] = useState(false);
 
-  const esPC = useEsPC();
+  const esPC = useEsEscritorio();
   const [modalAbierto, setModalAbierto] = useState(false);
   const [arrastrando, setArrastrando] = useState(false);
   const archivoPcRef = useRef<HTMLInputElement>(null);

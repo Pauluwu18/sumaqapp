@@ -23,9 +23,9 @@ const COLORES = [
   '#8b5cf6', '#ec4899', '#ef4444', '#10b981'
 ];
 
-export const PeopleView: React.FC = () => {
+export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes' | 'vans' }> = ({ subtabInicial = 'colaboradores' }) => {
   // Pestaña activa: Colaboradores, Clientes o Vans de la Flota
-  const [subtab, setSubtab] = useState<'colaboradores' | 'clientes' | 'vans'>('colaboradores');
+  const [subtab, setSubtab] = useState<'colaboradores' | 'clientes' | 'vans'>(subtabInicial);
 
   // Estado para Operarios
   const [personas, setPersonas] = useState<Operario[]>(() => getOperariosCacheados());

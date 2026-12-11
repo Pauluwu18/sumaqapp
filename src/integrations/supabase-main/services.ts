@@ -298,6 +298,34 @@ const setLocalServices = (list: ServicioAgenda[]) => {
 // =========================================================================
 // CONSULTA DE AGENDAS POR FECHA (SUPABASE DIRECTO)
 // =========================================================================
+// Convierte una fila de servicios_agenda al modelo de la app (compartido por las consultas)
+const mapServicioRemoto = (item: any, allOperators: Operario[]): ServicioAgenda => {
+  const { vanNombre: decVan, operarioId: decOp, tel2: decTel2, comentarios: cleanCom } = decodeMetadataComentarios(item.comentarios);
+  const vanNombre = decVan || (item.es_taxi ? 'TAXI 1' : 'Sin movilidad');
+  const opIds = decOp ? [decOp] : [];
+  const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
+
+  return {
+    ...item,
+    telefono_secundario: decTel2 || item.telefono_secundario || '',
+    van_nombre: vanNombre,
+    operario_ids: opIds,
+    operarios: operariosAsignados,
+    comentarios: cleanCom,
+    link_maps: (item.referencia && item.referencia.startsWith('http')) ? item.referencia : '',
+    empresa_nombre: 'SUMAQ',
+    items: item.items || [{
+      subcategoria_nombre: item.servicio_detalle,
+      subcategoria_id: 'sub-main',
+      categoria_id: 'cat-main',
+      categoria_nombre: 'Servicio',
+      precio: item.precio_final,
+      tipo_medida: 'unidad',
+      valor_editable: 1
+    }]
+  };
+};
+
 const mapServiciosLocalesPorFecha = (fechaStr: string, allOperators: Operario[]): ServicioAgenda[] => {
   const local = getLocalServices();
   return local
@@ -332,32 +360,7 @@ export const fetchServiciosPorFecha = async (fechaStr: string): Promise<Servicio
       ]);
 
       if (!error && data) {
-        const mapped: ServicioAgenda[] = data.map((item: any) => {
-          const { vanNombre: decVan, operarioId: decOp, tel2: decTel2, comentarios: cleanCom } = decodeMetadataComentarios(item.comentarios);
-          const vanNombre = decVan || (item.es_taxi ? 'TAXI 1' : 'Sin movilidad');
-          const opIds = decOp ? [decOp] : [];
-          const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
-
-          return {
-            ...item,
-            telefono_secundario: decTel2 || item.telefono_secundario || '',
-            van_nombre: vanNombre,
-            operario_ids: opIds,
-            operarios: operariosAsignados,
-            comentarios: cleanCom,
-            link_maps: (item.referencia && item.referencia.startsWith('http')) ? item.referencia : '',
-            empresa_nombre: 'SUMAQ',
-            items: item.items || [{
-              subcategoria_nombre: item.servicio_detalle,
-              subcategoria_id: 'sub-main',
-              categoria_id: 'cat-main',
-              categoria_nombre: 'Servicio',
-              precio: item.precio_final,
-              tipo_medida: 'unidad',
-              valor_editable: 1
-            }]
-          };
-        });
+        const mapped: ServicioAgenda[] = data.map((item: any) => mapServicioRemoto(item, allOperators));
 
         // Actualizar cache local para disponibilidad offline
         try {
@@ -375,6 +378,40 @@ export const fetchServiciosPorFecha = async (fechaStr: string): Promise<Servicio
 
   // Fallback Local
   return mapServiciosLocalesPorFecha(fechaStr, await operatorsPromise);
+};
+
+// =========================================================================
+// CONSULTA POR RANGO DE FECHAS (Modo PRO: filtros y finanzas). Solo lectura.
+// =========================================================================
+export const fetchServiciosEnRango = async (desde: string, hasta: string): Promise<ServicioAgenda[]> => {
+  const supa = getMainSupabase();
+  const operatorsPromise = fetchOperarios();
+
+  if (supa) {
+    try {
+      const [{ data, error }, allOperators] = await Promise.all([
+        supa
+          .from('servicios_agenda')
+          .select('*')
+          .gte('fecha', desde)
+          .lte('fecha', hasta)
+          .order('fecha', { ascending: true })
+          .order('orden', { ascending: true }),
+        operatorsPromise
+      ]);
+      if (!error && data) return data.map((item: any) => mapServicioRemoto(item, allOperators));
+    } catch (e) {
+      console.warn('Fallo consulta por rango, usando caché local:', e);
+    }
+  }
+
+  const allOperators = await operatorsPromise;
+  return getLocalServices()
+    .filter(s => s.fecha >= desde && s.fecha <= hasta)
+    .map(s => {
+      const opIds = s.operario_ids || (s.operario_id ? [s.operario_id] : []);
+      return { ...s, operario_ids: opIds, operarios: allOperators.filter(o => opIds.includes(o.id)) };
+    });
 };
 
 // =========================================================================

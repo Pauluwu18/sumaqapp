@@ -11,6 +11,9 @@ import { WhatsAppSummary } from './modules/services/WhatsAppSummary';
 import { EditServiceModal } from './modules/services/EditServiceModal';
 import { LoginView } from './modules/auth/LoginView';
 import { ServicioAgenda } from './types';
+import { ProShell } from './pro/ProShell';
+import { leerModoPro, guardarModoPro } from './pro/proMode';
+import { useEsEscritorio } from './utils/useMediaQuery';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('agenda');
@@ -38,6 +41,24 @@ export default function App() {
       return null;
     }
   });
+
+  // Modo PRO: preferencia guardada por usuario; solo se aplica en escritorio y a administradores
+  const esEscritorio = useEsEscritorio();
+  const [proMode, setProMode] = useState<boolean>(() => leerModoPro(currentUser?.username));
+  const puedeUsarPro = currentUser?.role === 'Administrador';
+  const proActivo = Boolean(currentUser) && proMode && esEscritorio && puedeUsarPro;
+
+  useEffect(() => {
+    setProMode(leerModoPro(currentUser?.username));
+  }, [currentUser?.username]);
+
+  const handleToggleProMode = () => {
+    if (!currentUser) return;
+    const nuevo = !proMode;
+    setProMode(nuevo);
+    guardarModoPro(currentUser.username, nuevo);
+    showNotification(nuevo ? '✨ Modo PRO activado' : 'Diseño original restaurado');
+  };
 
   // Sincronizar clase en HTML para modo claro / oscuro
   useEffect(() => {
@@ -94,6 +115,44 @@ export default function App() {
 
   const isLight = theme === 'light';
 
+  // Vista de escritorio del Modo PRO (el celular y los demás roles conservan el diseño original)
+  if (proActivo) {
+    return (
+      <>
+        {toast && (
+          <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[60] bg-[#0e2348] border border-[#1e88e5]/60 text-[#eaf3ff] px-4 py-2 rounded-full text-xs font-bold shadow-2xl">
+            {toast}
+          </div>
+        )}
+        <ProShell
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onDisableProMode={handleToggleProMode}
+          onLogout={handleLogout}
+          username={currentUser.username}
+          role={currentUser.role}
+          refreshKey={refreshKey}
+          onRefresh={() => setRefreshKey(prev => prev + 1)}
+          onEditService={svc => setEditingService(svc)}
+          onShareService={svc => setSharingService(svc)}
+          onCreateSuccess={handleCreateSuccess}
+          onNotify={showNotification}
+        />
+        {sharingService && <WhatsAppSummary servicio={sharingService} onClose={() => setSharingService(null)} />}
+        {editingService && (
+          <EditServiceModal
+            servicio={editingService}
+            onClose={() => setEditingService(null)}
+            onSuccess={() => {
+              setRefreshKey(prev => prev + 1);
+              showNotification('✅ Servicio actualizado correctamente');
+            }}
+          />
+        )}
+      </>
+    );
+  }
+
   return (
     <div className={`min-h-screen ${isLight ? 'light-mode bg-[#F1F5F9] text-slate-900' : 'bg-[#0A0E11] text-[#F0F4F8]'} flex justify-center selection:bg-[#00CED1] selection:text-slate-950 w-full overflow-x-hidden transition-colors`}>
       <div className={`w-full max-w-full lg:max-w-6xl xl:max-w-7xl min-h-screen flex flex-col relative ${isLight ? 'bg-[#F8FAFC] lg:border-x lg:border-slate-200 shadow-xl' : 'bg-[#0A0E11] lg:border-x lg:border-[#1E2530] shadow-2xl'}`}>
@@ -110,6 +169,8 @@ export default function App() {
           onLogout={handleLogout}
           username={currentUser.username}
           role={currentUser.role}
+          proMode={proMode}
+          onToggleProMode={puedeUsarPro ? handleToggleProMode : undefined}
         />
 
         {/* Notificación Flotante Toast */}

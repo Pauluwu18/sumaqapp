@@ -1,0 +1,204 @@
+/* =========================================================================
+   MODO PRO — capa visual independiente (solo escritorio)
+   Todo está bajo .pro-root: el diseño original no se ve afectado.
+   Paleta tomada del logo SUMAQ: marino #0B3D91, azul #1E88E5,
+   celeste #4FC3F7 y hielo #DBF1FE.
+   ========================================================================= */
+
+.pro-root {
+  --pro-bg: #050f24;
+  --pro-panel: #0a1a38;
+  --pro-card: #0e2348;
+  --pro-card-hover: #122b57;
+  --pro-border: #1b3866;
+  --pro-navy: #0b3d91;
+  --pro-primary: #1e88e5;
+  --pro-primary-strong: #1565c0;
+  --pro-accent: #4fc3f7;
+  --pro-ice: #dbf1fe;
+  --pro-text: #eaf3ff;
+  --pro-muted: #8ea7cb;
+  --pro-faint: #5d7aa3;
+  --pro-good: #00d68f;
+  --pro-warn: #ffb547;
+  --pro-bad: #ff5c7a;
+  --pro-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+
+  background-color: var(--pro-bg);
+  color: var(--pro-text);
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+}
+
+/* Variante clara: el Modo oscuro sigue siendo independiente del Modo PRO */
+.pro-root.pro-light {
+  --pro-bg: #eef6fd;
+  --pro-panel: #ffffff;
+  --pro-card: #f6faff;
+  --pro-card-hover: #e8f2fd;
+  --pro-border: #d2e4f6;
+  --pro-navy: #0b3d91;
+  --pro-primary: #1565c0;
+  --pro-primary-strong: #0b3d91;
+  --pro-accent: #0288d1;
+  --pro-text: #0b2b5e;
+  --pro-muted: #56709a;
+  --pro-faint: #8aa2c4;
+  --pro-good: #00a36c;
+  --pro-warn: #c77700;
+  --pro-bad: #d9304f;
+  --pro-shadow: 0 8px 24px -14px rgba(11, 61, 145, 0.25);
+}
+
+.pro-card {
+  background-color: var(--pro-card);
+  border: 1px solid var(--pro-border);
+  border-radius: 1rem;
+  box-shadow: var(--pro-shadow);
+}
+
+.pro-panel {
+  background-color: var(--pro-panel);
+  border: 1px solid var(--pro-border);
+  border-radius: 1.25rem;
+}
+
+.pro-input {
+  background-color: var(--pro-panel);
+  border: 1px solid var(--pro-border);
+  color: var(--pro-text);
+  border-radius: 0.875rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pro-input::placeholder {
+  color: var(--pro-faint);
+}
+.pro-input:focus {
+  outline: none;
+  border-color: var(--pro-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pro-primary) 25%, transparent);
+}
+
+.pro-btn-primary {
+  background: linear-gradient(135deg, var(--pro-primary) 0%, var(--pro-accent) 100%);
+  color: #ffffff;
+  border-radius: 0.875rem;
+  font-weight: 800;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+.pro-btn-primary:hover {
+  filter: brightness(1.08);
+}
+.pro-btn-primary:active {
+  transform: scale(0.97);
+}
+
+.pro-btn-ghost {
+  background-color: var(--pro-panel);
+  border: 1px solid var(--pro-border);
+  color: var(--pro-text);
+  border-radius: 0.875rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.pro-btn-ghost:hover {
+  background-color: var(--pro-card-hover);
+  border-color: color-mix(in srgb, var(--pro-primary) 50%, var(--pro-border));
+}
+
+.pro-nav-item {
+  color: var(--pro-muted);
+  border: 1px solid transparent;
+  border-radius: 0.875rem;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.pro-nav-item:hover {
+  color: var(--pro-text);
+  background-color: var(--pro-card);
+}
+.pro-nav-item[aria-current='page'] {
+  color: var(--pro-text);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--pro-primary) 30%, transparent), color-mix(in srgb, var(--pro-primary) 8%, transparent));
+  border-color: color-mix(in srgb, var(--pro-primary) 45%, transparent);
+}
+
+.pro-fade-in {
+  animation: pro-fade-in 0.25s ease both;
+}
+@keyframes pro-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pro-fade-in {
+    animation: none;
+  }
+}
+
+.pro-table th {
+  color: var(--pro-muted);
+}
+.pro-table tbody tr {
+  border-top: 1px solid var(--pro-border);
+}
+.pro-table tbody tr:hover {
+  background-color: var(--pro-card-hover);
+}
+
+/* -------------------------------------------------------------------------
+   Módulos reutilizados del diseño original dentro del Modo PRO (oscuro):
+   se recolorean con la paleta del logo sin tocar sus componentes.
+   ------------------------------------------------------------------------- */
+.pro-dark .pro-reuse .bg-\[\#0A0E11\],
+.pro-dark .pro-reuse .bg-\[\#0A0E11\]\/95,
+.pro-dark .pro-reuse .bg-\[\#111418\] {
+  background-color: var(--pro-bg) !important;
+}
+.pro-dark .pro-reuse .bg-\[\#13171C\],
+.pro-dark .pro-reuse .bg-\[\#0E1216\] {
+  background-color: var(--pro-card) !important;
+}
+.pro-dark .pro-reuse .bg-\[\#181D22\],
+.pro-dark .pro-reuse .bg-\[\#1E2530\] {
+  background-color: var(--pro-panel) !important;
+}
+.pro-dark .pro-reuse .hover\:bg-\[\#252D38\]:hover,
+.pro-dark .pro-reuse .hover\:bg-\[\#181D23\]:hover {
+  background-color: var(--pro-card-hover) !important;
+}
+.pro-dark .pro-reuse .border-\[\#252D38\],
+.pro-dark .pro-reuse .border-\[\#232B36\],
+.pro-dark .pro-reuse .border-\[\#2E3847\],
+.pro-dark .pro-reuse .border-\[\#1E2530\] {
+  border-color: var(--pro-border) !important;
+}
+.pro-dark .pro-reuse .text-\[\#F0F4F8\] {
+  color: var(--pro-text) !important;
+}
+.pro-dark .pro-reuse .text-\[\#8A9BB0\] {
+  color: var(--pro-muted) !important;
+}
+.pro-dark .pro-reuse .text-\[\#4A5A70\],
+.pro-dark .pro-reuse .text-\[\#5A6D82\] {
+  color: var(--pro-faint) !important;
+}
+
+/* Turquesa original -> azul del logo (en oscuro y claro) */
+.pro-root .pro-reuse .text-\[\#00CED1\] {
+  color: var(--pro-accent) !important;
+}
+.pro-root .pro-reuse .bg-\[\#00CED1\] {
+  background-color: var(--pro-primary) !important;
+  color: #ffffff !important;
+}
+.pro-root .pro-reuse .border-\[\#00CED1\],
+.pro-root .pro-reuse .focus\:border-\[\#00CED1\]:focus {
+  border-color: var(--pro-primary) !important;
+}
+.pro-root .pro-reuse .accent-\[\#00CED1\] {
+  accent-color: var(--pro-primary) !important;
+}
