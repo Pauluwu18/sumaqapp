@@ -18,6 +18,7 @@ import { fetchOperarios, getOperariosCacheados } from '../../integrations/supaba
 import { exportarAgendaExcel } from './ExcelExport';
 import { AgendaTableRow } from './AgendaTableRow';
 import { EtiquetasSheet } from './EtiquetasSheet';
+import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
 import { getTodayKey, formatMontoSoles } from '../../utils/businessRules';
 
@@ -46,6 +47,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   // Etiquetas (como WhatsApp Business): filtro, hoja para etiquetar y gestión del catálogo
   const { catalogo: etiquetasCatalogo, asignaciones, etiquetasDe } = useEtiquetas();
   const [filtroEtiqueta, setFiltroEtiqueta] = useState<string>('todas'); // 'todas' | 'sin' | id
+  const [viendo, setViendo] = useState<ServicioAgenda | null>(null);
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
   // Estado para Drag and Drop
@@ -429,11 +431,24 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 isDragOverTarget={dragOverIndex === idx && draggedIndex !== null && draggedIndex !== idx}
                 etiquetas={etiquetasDe(svc.id)}
                 onEtiquetar={setEtiquetando}
+                onVer={setViendo}
               />
             ))
           )}
         </div>
       </div>
+
+      {viendo && (
+        <AgendaDetalleModal
+          servicio={servicios.find(x => x.id === viendo.id) || viendo}
+          operariosDisponibles={operarios}
+          etiquetas={etiquetasDe(viendo.id)}
+          onClose={() => setViendo(null)}
+          onEdit={onEditService}
+          onShare={onShareService}
+          onEtiquetar={svc => setEtiquetando(svc)}
+        />
+      )}
 
       {etiquetando && (
         <EtiquetasSheet servicio={etiquetando === 'gestion' ? null : etiquetando} onClose={() => setEtiquetando(null)} />

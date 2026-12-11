@@ -32,6 +32,8 @@ interface AgendaTableRowProps {
   /** Etiquetas del servicio y acción de etiquetar (mantener presionado o clic derecho) */
   etiquetas?: Etiqueta[];
   onEtiquetar?: (svc: ServicioAgenda) => void;
+  /** Tocar la tarjeta abre la ventana con todo el detalle */
+  onVer?: (svc: ServicioAgenda) => void;
 }
 
 export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
@@ -52,7 +54,8 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   onTouchDragEnd,
   isDragOverTarget,
   etiquetas = [],
-  onEtiquetar
+  onEtiquetar,
+  onVer
 }) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const [modalExtra, setModalExtra] = useState(false);
@@ -123,7 +126,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
     lpInicio.current = null;
   };
   const iniciarLp = (e: React.PointerEvent) => {
-    if (!onEtiquetar || esControl(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (modalExtra || !onEtiquetar || esControl(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
     lpDisparado.current = false;
     lpInicio.current = { x: e.clientX, y: e.clientY };
     lpTimer.current = window.setTimeout(() => {
@@ -143,6 +146,11 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
     <div
       ref={rowRef}
       data-agenda-row-index={index}
+      onClick={(e) => {
+        if (lpDisparado.current) { lpDisparado.current = false; return; }
+        if (modalExtra || !onVer || esControl(e.target) || window.getSelection()?.toString()) return;
+        onVer(servicio);
+      }}
       onPointerDown={iniciarLp}
       onPointerMove={moverLp}
       onPointerUp={cancelarLp}
@@ -159,7 +167,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
       style={{ WebkitTouchCallout: 'none' } as React.CSSProperties}
       onDragOver={(e) => onDragOver(e, index)}
       onDrop={(e) => onDrop(e, index)}
-      className={`group relative bg-[#13171C] hover:bg-[#181D23] border rounded-xl p-3 lg:px-4 lg:py-3 transition-all ${
+      className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl p-3 lg:px-4 lg:py-3 transition-all ${
         isDragging 
           ? 'opacity-35 border-dashed border-[#00CED1] scale-[0.99] shadow-xl' 
           : isDragOverTarget
