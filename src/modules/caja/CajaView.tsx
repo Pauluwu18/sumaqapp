@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Camera as CapCamera, CameraResultType, CameraSource } from '@capacitor/camera';
 import {
   ChevronLeft, ChevronRight, Camera, ImagePlus, X, Trash2, Copy,
   FileSpreadsheet, ArrowDownCircle, ArrowUpCircle, CloudOff, Cloud, Wallet, Send, Loader2, Plus, UploadCloud
@@ -139,6 +141,33 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
       setTimeout(() => montoRef.current?.focus(), 300);
     }
     e.target.value = '';
+  };
+
+  // Cámara: en el APK se usa el plugin nativo (el atributo capture del WebView abre la galería);
+  // en navegador o APK antiguo se usa el input con capture.
+  const abrirCamara = async () => {
+    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Camera')) {
+      try {
+        const foto = await CapCamera.getPhoto({
+          source: CameraSource.Camera,
+          resultType: CameraResultType.DataUrl,
+          quality: 80,
+          width: 1600,
+          correctOrientation: true,
+          saveToGallery: false
+        });
+        if (foto.dataUrl) {
+          const blob = await (await fetch(foto.dataUrl)).blob();
+          setFotoOriginal(new File([blob], `caja_${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' }));
+          setTimeout(() => montoRef.current?.focus(), 300);
+        }
+      } catch (e: any) {
+        const msg = String(e?.message || e || '');
+        if (!/cancel/i.test(msg)) onNotify('No se pudo abrir la cámara. Revisa el permiso de Cámara de la app.');
+      }
+      return;
+    }
+    camaraRef.current?.click();
   };
 
   const tomarArchivo = (file?: File | null) => {
@@ -313,14 +342,14 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
                 <input type="checkbox" checked={sellarFoto} onChange={e => setSellarFoto(e.target.checked)} className="accent-[#00CED1]" />
                 Escribir monto y concepto sobre la foto
               </label>
-              <button type="button" onClick={() => camaraRef.current?.click()} className="text-[11px] font-bold text-[#00CED1] cursor-pointer">
+              <button type="button" onClick={abrirCamara} className="text-[11px] font-bold text-[#00CED1] cursor-pointer">
                 Repetir foto
               </button>
             </div>
           </div>
         ) : (
           <div className="border-2 border-dashed border-[#00CED1]/40 rounded-2xl p-2 space-y-2">
-            <button type="button" onClick={() => camaraRef.current?.click()} className="w-full flex items-center justify-center gap-2 py-4 rounded-xl bg-gradient-to-tr from-[#00838F] to-[#00A3A8] text-white text-sm font-black shadow-lg active:scale-95 transition cursor-pointer">
+            <button type="button" onClick={abrirCamara} className="w-full flex items-center justify-center gap-2 py-4 rounded-xl bg-gradient-to-tr from-[#00838F] to-[#00A3A8] text-white text-sm font-black shadow-lg active:scale-95 transition cursor-pointer">
               <Camera className="w-5 h-5" /> Abrir cámara del billete
             </button>
             <button type="button" onClick={() => galeriaRef.current?.click()} className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-[#8A9BB0] text-xs font-bold cursor-pointer">
