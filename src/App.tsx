@@ -6,6 +6,7 @@ import { CreateServiceView } from './modules/services/CreateServiceView';
 import { PeopleView } from './modules/people/PeopleView';
 import { ServicesCatalogView } from './modules/catalog/ServicesCatalogView';
 import { SettingsView } from './modules/settings/SettingsView';
+import { CajaView } from './modules/caja/CajaView';
 import { WhatsAppSummary } from './modules/services/WhatsAppSummary';
 import { EditServiceModal } from './modules/services/EditServiceModal';
 import { LoginView } from './modules/auth/LoginView';
@@ -142,6 +143,10 @@ export default function App() {
 
           {activeTab === 'personas' && (
             <PeopleView />
+          )}
+
+          {activeTab === 'caja' && (
+            <CajaView usuario={currentUser.username} onNotify={showNotification} />
           )}
 
           {activeTab === 'ajustes' && (

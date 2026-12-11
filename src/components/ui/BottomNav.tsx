@@ -1,7 +1,7 @@
 import React from 'react';
-import { Calendar, Users, Tag, Plus, SlidersHorizontal } from 'lucide-react';
+import { Calendar, Users, Tag, Plus, SlidersHorizontal, Wallet } from 'lucide-react';
 
-export type NavigationTab = 'agenda' | 'crear' | 'personas' | 'servicios' | 'ajustes';
+export type NavigationTab = 'agenda' | 'crear' | 'personas' | 'servicios' | 'caja' | 'ajustes';
 
 interface BottomNavProps {
   activeTab: NavigationTab;
@@ -76,7 +76,19 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <span className="text-[10px] mt-1 font-medium">Personas</span>
         </button>
 
-        {/* 4. MÁS / ESTADO */}
+        {/* 4. CAJA (Entradas y salidas de dinero) */}
+        <button
+          type="button"
+          onClick={() => onChangeTab('caja')}
+          className={`flex-1 flex flex-col items-center justify-center py-1 transition-all cursor-pointer ${
+            activeTab === 'caja' ? 'text-[#00CED1] font-bold' : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
+          }`}
+        >
+          <Wallet className={`w-5 h-5 ${activeTab === 'caja' ? 'stroke-[2.5]' : ''}`} />
+          <span className="text-[10px] mt-1 font-medium">Caja</span>
+        </button>
+
+        {/* 5. MÁS / ESTADO */}
         <button
           type="button"
           onClick={() => onChangeTab('ajustes')}
