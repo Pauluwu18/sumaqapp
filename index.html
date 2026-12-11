@@ -18,6 +18,33 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Autorreparación: si la página guardada apunta a archivos que ya no existen (tras una actualización), se recarga limpia una sola vez -->
+    <script>
+      (function () {
+        function reparar() {
+          try {
+            var k = 'sumaq_reparado';
+            var ultimo = Number(sessionStorage.getItem(k) || 0);
+            if (Date.now() - ultimo < 60000) return;
+            sessionStorage.setItem(k, String(Date.now()));
+          } catch (e) {}
+          var fin = function () { location.replace(location.pathname + '?r=' + Date.now()); };
+          var tareas = [];
+          try { if (window.caches) tareas.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (x) { return caches.delete(x); })); })); } catch (e) {}
+          try { if (navigator.serviceWorker) tareas.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+          Promise.all(tareas).then(fin, fin);
+        }
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && t.tagName === 'SCRIPT' && !t.src.includes('googleapis')) reparar();
+        }, true);
+        // Si pasados 8 s la app no pintó nada, también se reintenta
+        setTimeout(function () {
+          var r = document.getElementById('root');
+          if (r && !r.children.length) reparar();
+        }, 8000);
+      })();
+    </script>
   </head>
   <body class="bg-[#0A0E11] font-sans antialiased text-[#F0F4F8] min-h-screen">
     <div id="root"></div>
