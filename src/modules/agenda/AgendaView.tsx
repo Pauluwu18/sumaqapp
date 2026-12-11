@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
-  Sun, Sunset, Clock, Zap 
+  Sun, Sunset, Clock, Zap, MapPin 
 } from 'lucide-react';
 import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
 import { 
@@ -22,7 +22,7 @@ import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
-import { getTodayKey, formatMontoSoles } from '../../utils/businessRules';
+import { getTodayKey, formatMontoSoles, TURNOS } from '../../utils/businessRules';
 
 interface AgendaViewProps {
   onNewService: () => void;
@@ -45,8 +45,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [vehiculos, setVehiculos] = useState<Vehiculo[]>(() => getVansPersonalizadas());
   const [cargando, setCargando] = useState<boolean>(false);
   
-  // Turno seleccionado: Mañana, Tarde o Extras
-  const [filtroTurno, setFiltroTurno] = useState<TurnoHorario>('Mañana');
+  // Turno seleccionado (1er a 7mo turno) y filtro por distrito
+  const [filtroTurno, setFiltroTurno] = useState<TurnoHorario>('1er turno');
+  const [filtroDistrito, setFiltroDistrito] = useState<string>('');
   const [busqueda, setBusqueda] = useState<string>('');
 
   // Etiquetas (como WhatsApp Business): filtro, hoja para etiquetar y gestión del catálogo
@@ -107,10 +108,14 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     }
   };
 
-  // Conteo por turnos para las pestañas superiores
-  const countManana = servicios.filter(s => s.horario === 'Mañana' && s.estado !== 'CANCELADO').length;
-  const countTarde = servicios.filter(s => s.horario === 'Tarde' && s.estado !== 'CANCELADO').length;
-  const countExtras = servicios.filter(s => s.horario === 'Extras' && s.estado !== 'CANCELADO').length;
+  // Conteo por turnos para las pestañas superiores (respeta el filtro de distrito)
+  const delDistrito = (s: ServicioAgenda) => !filtroDistrito || s.distrito === filtroDistrito;
+  const conteoTurno = (t: TurnoHorario) => servicios.filter(s => s.horario === t && s.estado !== 'CANCELADO' && delDistrito(s)).length;
+
+  // Distritos presentes en las agendas del día (para el botón de filtro)
+  const distritosDelDia = Array.from(
+    servicios.filter(s => s.estado !== 'CANCELADO').reduce((m, s) => m.set(s.distrito, (m.get(s.distrito) || 0) + 1), new Map<string, number>())
+  ).sort((a, b) => a[0].localeCompare(b[0], 'es'));
 
   // Filtrado por turno actual y búsqueda
   const serviciosDelTurno = servicios
@@ -118,6 +123,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     .sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
 
   const serviciosFiltrados = serviciosDelTurno.filter(s => {
+    if (!delDistrito(s)) return false;
     if (filtroEtiqueta === 'sin' && (asignaciones[s.id] || []).length > 0) return false;
     if (filtroEtiqueta !== 'todas' && filtroEtiqueta !== 'sin' && !(asignaciones[s.id] || []).includes(filtroEtiqueta)) return false;
     if (!busqueda.trim()) return true;
@@ -318,22 +324,17 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </div>
 
         {/* 2. Pestañas de Turno con Barra Indicadora Turquesa (Idéntico a captura SUMAQ) */}
-        <div className="flex items-center border-b border-[#252D38] -mx-4 px-4 gap-6 pt-1">
-          {[
-            { id: 'Mañana' as TurnoHorario, label: 'Mañana', count: countManana, icon: '☀️' },
-            { id: 'Tarde' as TurnoHorario, label: 'Tarde', count: countTarde, icon: '🌅' },
-            { id: 'Extras' as TurnoHorario, label: 'Extras', count: countExtras, icon: '⏱️' }
-          ].map(t => {
+        <div className="flex items-center border-b border-[#252D38] -mx-4 px-4 gap-5 pt-1 overflow-x-auto [scrollbar-width:none]">
+          {TURNOS.map(t => ({ id: t, label: t, count: conteoTurno(t) })).map(t => {
             const isActive = filtroTurno === t.id;
             return (
               <button
                 key={t.id}
                 onClick={() => setFiltroTurno(t.id)}
-                className={`pb-3 pt-1 text-xs font-black flex items-center gap-2 transition relative cursor-pointer ${
+                className={`shrink-0 pb-3 pt-1 text-xs font-black flex items-center gap-2 transition relative cursor-pointer whitespace-nowrap ${
                   isActive ? 'text-[#00CED1]' : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
                 }`}
               >
-                <span>{t.icon}</span>
                 <span>{t.label}</span>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   isActive 
@@ -343,7 +344,6 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   {t.count}
                 </span>
 
-                {/* Línea turquesa activa */}
                 {isActive && (
                   <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#00CED1] shadow-sm shadow-[#00CED1]" />
                 )}
@@ -356,8 +356,20 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           </div>
         </div>
 
-        {/* Filtro por etiquetas (como en WhatsApp Business) */}
+        {/* Filtro por etiquetas (como en WhatsApp Business) + botón de distrito */}
         <div className="flex items-center gap-2 overflow-x-auto -mx-4 px-4 pb-0.5 [scrollbar-width:none]">
+          <label className={`relative shrink-0 inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer ${filtroDistrito ? 'bg-[#00CED1]/15 border-[#00CED1]/60 text-[#00CED1]' : 'bg-transparent border-[#2E3847] text-[#8A9BB0] hover:text-[#F0F4F8]'}`} title="Filtrar por distrito">
+            <MapPin className="w-3.5 h-3.5" />
+            <select
+              value={filtroDistrito}
+              onChange={e => setFiltroDistrito(e.target.value)}
+              aria-label="Filtrar por distrito"
+              className="bg-transparent text-xs font-bold focus:outline-none cursor-pointer max-w-[150px] [&>option]:bg-[#13171C] [&>option]:text-[#F0F4F8]"
+            >
+              <option value="">Distrito: todos</option>
+              {distritosDelDia.map(([d, n]) => (<option key={d} value={d}>{d} ({n})</option>))}
+            </select>
+          </label>
           {[
             { id: 'todas', nombre: 'Todas', color: '', n: servicios.filter(s => s.estado !== 'CANCELADO').length },
             ...etiquetasCatalogo.map(e => ({ id: e.id, nombre: e.nombre, color: e.color, n: servicios.filter(s => s.estado !== 'CANCELADO' && (asignaciones[s.id] || []).includes(e.id)).length })),
@@ -416,7 +428,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             </div>
           ) : serviciosFiltrados.length === 0 ? (
             <div className="text-center py-20 bg-[#13171C] rounded-2xl border border-[#232B36] p-6 space-y-3">
-              <p className="text-sm font-bold text-[#F0F4F8]">No hay citas en el turno de {filtroTurno}</p>
+              <p className="text-sm font-bold text-[#F0F4F8]">No hay citas en el {filtroTurno}{filtroDistrito ? ` en ${filtroDistrito}` : ''}</p>
               <p className="text-xs text-[#8A9BB0]">
                 Puedes agendar un nuevo servicio con el botón superior.
               </p>

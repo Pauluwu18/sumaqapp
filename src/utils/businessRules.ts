@@ -1,37 +1,43 @@
 import { TurnoHorario } from '../types';
 
-export const HORAS_POR_TURNO: Record<TurnoHorario, string[]> = {
-  Mañana: [
-    '8:00am - 9:00am Aprox',
-    '8:30am - 9:30am Aprox',
-    '9:00am - 10:00am Aprox',
-    '9:30am - 10:30am Aprox',
-    '10:00am - 11:00am Aprox',
-    '10:30am - 11:30am Aprox',
-    '11:00am - 12:00pm Aprox',
-    '11:30am - 12:30pm Aprox',
-    '12:00pm - 1:00pm Aprox'
-  ],
-  Tarde: [
-    '1:00pm - 2:00pm Aprox',
-    '1:30pm - 2:30pm Aprox',
-    '2:00pm - 3:00pm Aprox',
-    '2:30pm - 3:30pm Aprox',
-    '3:00pm - 4:00pm Aprox',
-    '3:30pm - 4:30pm Aprox',
-    '4:00pm - 5:00pm Aprox',
-    '4:30pm - 5:30pm Aprox',
-    '5:00pm - 6:00pm Aprox'
-  ],
-  Extras: [
-    '5:30pm - 6:30pm Aprox',
-    '6:00pm - 7:00pm Aprox',
-    '6:30pm - 7:30pm Aprox',
-    '7:00pm - 8:00pm Aprox',
-    '7:30pm - 8:30pm Aprox',
-    '8:00pm - 9:00pm Aprox'
-  ]
+export const TURNOS: TurnoHorario[] = ['1er turno', '2do turno', '3er turno', '4to turno', '5to turno', '6to turno', '7mo turno'];
+
+/** Turnos antiguos (Mañana/Tarde/Extras) → equivalentes nuevos; cualquier valor desconocido cae en el 1er turno */
+export const normalizarTurno = (h: unknown): TurnoHorario => {
+  const v = String(h ?? '').trim();
+  if ((TURNOS as string[]).includes(v)) return v as TurnoHorario;
+  if (/^ma[ñn]ana$/i.test(v)) return '1er turno';
+  if (/^tarde$/i.test(v)) return '2do turno';
+  if (/^extras?$/i.test(v)) return '3er turno';
+  return '1er turno';
 };
+
+/** Posición 0..6 del turno (para ordenar) */
+export const ordenTurno = (h: unknown): number => TURNOS.indexOf(normalizarTurno(h));
+
+// Franjas de llegada disponibles (de 8:00am a 9:00pm); cualquier turno puede usar cualquiera
+const generarFranjas = (): string[] => {
+  const fmt = (min: number) => {
+    const h24 = Math.floor(min / 60);
+    const m = min % 60;
+    const suf = h24 >= 12 ? 'pm' : 'am';
+    const h = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${h}:${String(m).padStart(2, '0')}${suf}`;
+  };
+  const out: string[] = [];
+  for (let ini = 8 * 60; ini <= 20 * 60; ini += 30) out.push(`${fmt(ini)} - ${fmt(ini + 60)} Aprox`);
+  return out;
+};
+const FRANJAS = generarFranjas();
+
+// Hora sugerida al elegir cada turno (el usuario puede cambiarla)
+const INICIO_SUGERIDO: Record<TurnoHorario, number> = {
+  '1er turno': 0, '2do turno': 3, '3er turno': 6, '4to turno': 9, '5to turno': 12, '6to turno': 15, '7mo turno': 18
+};
+
+export const HORAS_POR_TURNO: Record<TurnoHorario, string[]> = Object.fromEntries(
+  TURNOS.map(t => [t, [...FRANJAS.slice(INICIO_SUGERIDO[t]), ...FRANJAS.slice(0, INICIO_SUGERIDO[t])]])
+) as Record<TurnoHorario, string[]>;
 
 export const getMananaKey = (d = new Date()): string => {
   const m = new Date(d);

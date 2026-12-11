@@ -1,4 +1,4 @@
-export type TurnoHorario = 'Mañana' | 'Tarde' | 'Extras';
+export type TurnoHorario = '1er turno' | '2do turno' | '3er turno' | '4to turno' | '5to turno' | '6to turno' | '7mo turno';
 export type EstadoServicio = 'PENDIENTE' | 'EN_CAMINO' | 'COMPLETADO' | 'CANCELADO';
 export type MetodoPago = 'Efectivo' | 'Yape / Plin' | 'Transferencia' | 'Tarjeta';
 

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { ServicioAgenda, TurnoHorario, Vehiculo } from '../../types';
 import { updateServicio, getVansPersonalizadas, VANS_DEFAULT } from '../../integrations/supabase-main/services';
-import { HORAS_POR_TURNO } from '../../utils/businessRules';
+import { HORAS_POR_TURNO, TURNOS, normalizarTurno } from '../../utils/businessRules';
 
 interface EditServiceModalProps {
   servicio: ServicioAgenda;
@@ -19,7 +19,7 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
   onSuccess
 }) => {
   const [fecha, setFecha] = useState<string>(servicio.fecha);
-  const [horario, setHorario] = useState<TurnoHorario>(servicio.horario);
+  const [horario, setHorario] = useState<TurnoHorario>(normalizarTurno(servicio.horario));
   const [horaEstimada, setHoraEstimada] = useState<string>(servicio.hora_estimada || '');
   const [direccion, setDireccion] = useState<string>(servicio.direccion);
   const [linkMaps, setLinkMaps] = useState<string>(servicio.link_maps || '');
@@ -201,9 +201,7 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
                 onChange={(e) => setHorario(e.target.value as TurnoHorario)}
                 className="w-full px-2.5 py-2 text-xs font-bold bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8]"
               >
-                <option value="Mañana">☀️ Mañana</option>
-                <option value="Tarde">🌅 Tarde</option>
-                <option value="Extras">⏱️ Extras</option>
+                {TURNOS.map(t => (<option key={t} value={t}>{t}</option>))}
               </select>
             </div>
 

@@ -1,98 +1,62 @@
 import * as XLSX from 'xlsx';
 import { ServicioAgenda } from '../../types';
 import { formatearFechaEspanol } from '../../utils/whatsapp';
+import { TURNOS, normalizarTurno } from '../../utils/businessRules';
 
 export const exportarAgendaExcel = (servicios: ServicioAgenda[], fechaStr: string) => {
   const fechaBonita = formatearFechaEspanol(fechaStr) || fechaStr;
   const titulo = `Agenda del Día — ${fechaBonita}`;
 
-  const manana = servicios.filter(s => s.horario === 'Mañana');
-  const tarde = servicios.filter(s => s.horario === 'Tarde');
-  const extras = servicios.filter(s => s.horario === 'Extras');
+  // Solo los turnos que tienen servicios (siempre al menos el 1er turno)
+  const grupos = TURNOS
+    .map(t => ({ turno: t, lista: servicios.filter(s => normalizarTurno(s.horario) === t) }))
+    .filter((g, i) => g.lista.length > 0 || i === 0);
 
-  const maxRows = Math.max(manana.length, tarde.length, extras.length, 1);
+  const maxRows = Math.max(...grupos.map(g => g.lista.length), 1);
+  const colsPorTurno = 7;
+  const totalCols = 2 + grupos.length * colsPorTurno;
 
-  // Fila 1: Título Principal
-  const filaTitulo = [titulo];
-  for (let c = 1; c < 23; c++) filaTitulo.push('');
+  const filaTitulo: any[] = [titulo];
+  for (let c = 1; c < totalCols; c++) filaTitulo.push('');
 
-  // Fila 2: Cabeceras de Turno
-  const filaTurnos = [
-    '', '', 
-    'MAÑANA', '', '', '', '', '', '', 
-    'TARDE', '', '', '', '', '', '', 
-    'EXTRAS', '', '', '', '', '', ''
-  ];
+  const filaTurnos: any[] = ['', ''];
+  grupos.forEach(g => {
+    filaTurnos.push(g.turno.toUpperCase());
+    for (let c = 1; c < colsPorTurno; c++) filaTurnos.push('');
+  });
 
-  // Fila 3: Columnas Detalladas
-  const filaColumnas = [
-    'MOVILIDAD', 'OPERARIO',
-    'Cliente', 'Teléfono', 'Distrito', 'Monto (S/)', 'Extra (S/)', 'Método Pago', 'Ingreso Total',
-    'Cliente', 'Teléfono', 'Distrito', 'Monto (S/)', 'Extra (S/)', 'Método Pago', 'Ingreso Total',
-    'Cliente', 'Teléfono', 'Distrito', 'Monto (S/)', 'Extra (S/)', 'Método Pago', 'Ingreso Total'
-  ];
+  const filaColumnas: any[] = ['MOVILIDAD', 'OPERARIO'];
+  grupos.forEach(() => filaColumnas.push('Cliente', 'Teléfono', 'Distrito', 'Monto (S/)', 'Extra (S/)', 'Método Pago', 'Ingreso Total'));
 
   const aoa: any[][] = [filaTitulo, filaTurnos, filaColumnas];
 
   for (let i = 0; i < maxRows; i++) {
-    const sM = manana[i];
-    const sT = tarde[i];
-    const sE = extras[i];
-
-    const anyS = sM || sT || sE;
+    const anyS = grupos.map(g => g.lista[i]).find(Boolean);
     const movilidad = anyS?.van_nombre || (anyS?.es_taxi ? 'TAXI 1' : 'Sin movilidad');
     const operarioNombre = anyS?.operarios && anyS.operarios.length > 0
       ? anyS.operarios.map(o => o.nombres || o.nombre_completo).join(', ')
       : 'Sin asignar';
 
-    const row = [
-      movilidad,
-      operarioNombre,
-
-      // MAÑANA
-      sM ? sM.cliente_nombre : '',
-      sM ? sM.telefono : '',
-      sM ? sM.distrito : '',
-      sM ? Number(sM.precio_final) || 0 : '',
-      sM && sM.monto_extra ? Number(sM.monto_extra) : '',
-      sM ? sM.metodo_pago : '',
-      sM ? (Number(sM.precio_final) || 0) + (Number(sM.monto_extra) || 0) : '',
-
-      // TARDE
-      sT ? sT.cliente_nombre : '',
-      sT ? sT.telefono : '',
-      sT ? sT.distrito : '',
-      sT ? Number(sT.precio_final) || 0 : '',
-      sT && sT.monto_extra ? Number(sT.monto_extra) : '',
-      sT ? sT.metodo_pago : '',
-      sT ? (Number(sT.precio_final) || 0) + (Number(sT.monto_extra) || 0) : '',
-
-      // EXTRAS
-      sE ? sE.cliente_nombre : '',
-      sE ? sE.telefono : '',
-      sE ? sE.distrito : '',
-      sE ? Number(sE.precio_final) || 0 : '',
-      sE && sE.monto_extra ? Number(sE.monto_extra) : '',
-      sE ? sE.metodo_pago : '',
-      sE ? (Number(sE.precio_final) || 0) + (Number(sE.monto_extra) || 0) : ''
-    ];
-
+    const row: any[] = [movilidad, operarioNombre];
+    grupos.forEach(g => {
+      const s = g.lista[i];
+      row.push(
+        s ? s.cliente_nombre : '',
+        s ? s.telefono : '',
+        s ? s.distrito : '',
+        s ? Number(s.precio_final) || 0 : '',
+        s && s.monto_extra ? Number(s.monto_extra) : '',
+        s ? s.metodo_pago : '',
+        s ? (Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0) : ''
+      );
+    });
     aoa.push(row);
   }
 
   const worksheet = XLSX.utils.aoa_to_sheet(aoa);
 
-  // Anchos de columna
-  worksheet['!cols'] = [
-    { wch: 14 }, // MOVILIDAD
-    { wch: 28 }, // OPERARIO
-    // MAÑANA
-    { wch: 22 }, { wch: 12 }, { wch: 18 }, { wch: 11 }, { wch: 10 }, { wch: 14 }, { wch: 12 },
-    // TARDE
-    { wch: 22 }, { wch: 12 }, { wch: 18 }, { wch: 11 }, { wch: 10 }, { wch: 14 }, { wch: 12 },
-    // EXTRAS
-    { wch: 22 }, { wch: 12 }, { wch: 18 }, { wch: 11 }, { wch: 10 }, { wch: 14 }, { wch: 12 }
-  ];
+  worksheet['!cols'] = [{ wch: 14 }, { wch: 28 }];
+  grupos.forEach(() => worksheet['!cols']!.push({ wch: 22 }, { wch: 12 }, { wch: 18 }, { wch: 11 }, { wch: 10 }, { wch: 14 }, { wch: 12 }));
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Agenda');

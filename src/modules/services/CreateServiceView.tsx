@@ -25,7 +25,7 @@ import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { 
   getTodayKey, 
   getMananaKey, 
-  HORAS_POR_TURNO, 
+  HORAS_POR_TURNO, TURNOS, 
   corteAsignacionYaPaso, 
   formatMontoSoles 
 } from '../../utils/businessRules';
@@ -48,7 +48,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
 
   // 1. Programación
   const [fecha, setFecha] = useState<string>(getTodayKey());
-  const [horario, setHorario] = useState<TurnoHorario>('Mañana');
+  const [horario, setHorario] = useState<TurnoHorario>('1er turno');
   const [horaEstimada, setHoraEstimada] = useState<string>('8:30am - 9:30am Aprox');
 
   // 2. Cliente
@@ -420,8 +420,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           </div>
 
           {/* Turno */}
-          <div className="grid grid-cols-3 gap-2 pt-1">
-            {(['Mañana', 'Tarde', 'Extras'] as TurnoHorario[]).map(t => (
+          <div className="grid grid-cols-4 gap-2 pt-1">
+            {TURNOS.map(t => (
               <button
                 key={t}
                 type="button"
@@ -430,13 +430,12 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                   const firstHour = HORAS_POR_TURNO[t]?.[0];
                   if (firstHour) setHoraEstimada(firstHour);
                 }}
-                className={`py-2 px-2 text-xs font-black rounded-xl border transition flex items-center justify-center gap-1 ${
+                className={`py-2 px-1 text-[11px] font-black rounded-xl border transition flex items-center justify-center gap-1 whitespace-nowrap ${
                   horario === t
                     ? 'bg-[#1E2530] text-[#00CED1] border-[#00CED1]'
                     : 'bg-[#111418] text-[#8A9BB0] border-[#252D38] hover:bg-[#181D22]'
                 }`}
               >
-                <span>{t === 'Mañana' ? '☀️' : t === 'Tarde' ? '🌅' : '⏱️'}</span>
                 <span>{t}</span>
               </button>
             ))}

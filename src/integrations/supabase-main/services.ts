@@ -4,6 +4,7 @@ import {
 } from '../../types';
 import { getMainSupabase, isMainSupabaseConfigured } from './client';
 import { fetchOperarios, getOperariosCacheados } from '../supabase-operators/operators';
+import { normalizarTurno } from '../../utils/businessRules';
 
 // =========================================================================
 // DATOS DE CATÁLOGO Y CONFIGURACIÓN REAL DE SUMAQ
@@ -315,6 +316,7 @@ const mapServicioRemoto = (item: any, allOperators: Operario[]): ServicioAgenda 
 
   return {
     ...item,
+    horario: normalizarTurno(item.horario),
     telefono_secundario: decTel2 || item.telefono_secundario || '',
     van_nombre: vanNombre,
     operario_ids: opIds,
@@ -342,7 +344,7 @@ const mapServiciosLocalesPorFecha = (fechaStr: string, allOperators: Operario[])
     .map(s => {
       const opIds = s.operario_ids || (s.operario_id ? [s.operario_id] : []);
       const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
-      return { ...s, operario_ids: opIds, operarios: operariosAsignados };
+      return { ...s, horario: normalizarTurno(s.horario), operario_ids: opIds, operarios: operariosAsignados };
     });
 };
 

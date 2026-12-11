@@ -70,6 +70,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         </div>
 
         {/* 3. PERSONAS (Colaboradores) */}
+        {!ocultar.includes('personas') && (
         <button
           type="button"
           onClick={() => onChangeTab('personas')}
@@ -80,8 +81,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <Users className={`w-5 h-5 ${activeTab === 'personas' ? 'stroke-[2.5]' : ''}`} />
           <span className="text-[10px] mt-1 font-medium">Personas</span>
         </button>
+        )}
 
         {/* 4. CAJA (Entradas y salidas de dinero) */}
+        {!ocultar.includes('caja') && (
         <button
           type="button"
           onClick={() => onChangeTab('caja')}
@@ -92,6 +95,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <Wallet className={`w-5 h-5 ${activeTab === 'caja' ? 'stroke-[2.5]' : ''}`} />
           <span className="text-[10px] mt-1 font-medium">Caja</span>
         </button>
+        )}
 
         {/* 5. MÁS / ESTADO */}
         {!ocultar.includes('ajustes') && (

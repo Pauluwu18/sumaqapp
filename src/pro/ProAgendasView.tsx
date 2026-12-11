@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ordenTurno } from '../utils/businessRules';
 import * as XLSX from 'xlsx';
 import {
   CalendarDays, Users, CheckCircle2, Clock, Search, Plus, Download, Eye, Pencil, CalendarClock,
@@ -154,8 +155,8 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
           .filter(Boolean)
           .some(v => String(v).toLowerCase().includes(q));
       })
-      .sort((a, b) => (a.fecha + (a.horario === 'Mañana' ? 0 : a.horario === 'Tarde' ? 1 : 2) + String(a.orden ?? 0).padStart(4, '0')).localeCompare(
-        b.fecha + (b.horario === 'Mañana' ? 0 : b.horario === 'Tarde' ? 1 : 2) + String(b.orden ?? 0).padStart(4, '0')
+      .sort((a, b) => (a.fecha + ordenTurno(a.horario) + String(a.orden ?? 0).padStart(4, '0')).localeCompare(
+        b.fecha + ordenTurno(b.horario) + String(b.orden ?? 0).padStart(4, '0')
       ));
   }, [servicios, busqueda, filtroEstado, filtroServicio, filtroEtiqueta, asignaciones]);
 
