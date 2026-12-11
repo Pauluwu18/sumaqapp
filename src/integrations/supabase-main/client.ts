@@ -34,6 +34,20 @@ export const getMainSupabaseConfig = () => {
   return { url, key };
 };
 
+
+// Corta peticiones colgadas (red móvil lenta / proyecto caído) para caer rápido al caché local
+const SUPABASE_TIMEOUT_MS = 8000;
+export const fetchWithTimeout: typeof fetch = (input, init = {}) => {
+  const timeoutSignal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+    ? AbortSignal.timeout(SUPABASE_TIMEOUT_MS)
+    : undefined;
+  let signal = init.signal ?? timeoutSignal;
+  if (init.signal && timeoutSignal && 'any' in AbortSignal) {
+    signal = (AbortSignal as any).any([init.signal, timeoutSignal]);
+  }
+  return fetch(input, { ...init, signal });
+};
+
 let mainClient: SupabaseClient | null = null;
 
 export const initMainSupabase = (customUrl?: string, customKey?: string): SupabaseClient | null => {
@@ -45,6 +59,7 @@ export const initMainSupabase = (customUrl?: string, customKey?: string): Supaba
   if (url && key && url.startsWith('http')) {
     try {
       mainClient = createClient(url, key, {
+        global: { fetch: fetchWithTimeout },
         auth: {
           persistSession: true,
           autoRefreshToken: true,

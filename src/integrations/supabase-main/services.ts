@@ -3,7 +3,7 @@ import {
   CategoriaCatalogo, Vehiculo, TurnoHorario, EstadoServicio, Operario 
 } from '../../types';
 import { getMainSupabase, isMainSupabaseConfigured } from './client';
-import { fetchOperarios } from '../supabase-operators/operators';
+import { fetchOperarios, getOperariosCacheados } from '../supabase-operators/operators';
 
 // =========================================================================
 // DATOS DE CATÁLOGO Y CONFIGURACIÓN REAL DE SUMAQ
@@ -298,18 +298,38 @@ const setLocalServices = (list: ServicioAgenda[]) => {
 // =========================================================================
 // CONSULTA DE AGENDAS POR FECHA (SUPABASE DIRECTO)
 // =========================================================================
+const mapServiciosLocalesPorFecha = (fechaStr: string, allOperators: Operario[]): ServicioAgenda[] => {
+  const local = getLocalServices();
+  return local
+    .filter(s => s.fecha === fechaStr)
+    .sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0))
+    .map(s => {
+      const opIds = s.operario_ids || (s.operario_id ? [s.operario_id] : []);
+      const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
+      return { ...s, operario_ids: opIds, operarios: operariosAsignados };
+    });
+};
+
+// Lectura síncrona del caché local: permite mostrar la agenda al instante
+export const getServiciosCacheadosPorFecha = (fechaStr: string): ServicioAgenda[] =>
+  mapServiciosLocalesPorFecha(fechaStr, getOperariosCacheados());
+
 export const fetchServiciosPorFecha = async (fechaStr: string): Promise<ServicioAgenda[]> => {
   const supa = getMainSupabase();
-  const allOperators = await fetchOperarios();
+  // Operarios y servicios se piden en paralelo (antes iban en serie)
+  const operatorsPromise = fetchOperarios();
 
   if (supa) {
     try {
-      const { data, error } = await supa
-        .from('servicios_agenda')
-        .select('*')
-        .eq('fecha', fechaStr)
-        .order('orden', { ascending: true })
-        .order('created_at', { ascending: true });
+      const [{ data, error }, allOperators] = await Promise.all([
+        supa
+          .from('servicios_agenda')
+          .select('*')
+          .eq('fecha', fechaStr)
+          .order('orden', { ascending: true })
+          .order('created_at', { ascending: true }),
+        operatorsPromise
+      ]);
 
       if (!error && data) {
         const mapped: ServicioAgenda[] = data.map((item: any) => {
@@ -354,15 +374,7 @@ export const fetchServiciosPorFecha = async (fechaStr: string): Promise<Servicio
   }
 
   // Fallback Local
-  const local = getLocalServices();
-  return local
-    .filter(s => s.fecha === fechaStr)
-    .sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0))
-    .map(s => {
-      const opIds = s.operario_ids || (s.operario_id ? [s.operario_id] : []);
-      const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
-      return { ...s, operario_ids: opIds, operarios: operariosAsignados };
-    });
+  return mapServiciosLocalesPorFecha(fechaStr, await operatorsPromise);
 };
 
 // =========================================================================
@@ -691,6 +703,15 @@ export const deleteServicioRecord = async (id: string): Promise<void> => {
   const list = getLocalServices();
   setLocalServices(list.filter(s => s.id !== id));
   notifyServiciosChange();
+};
+
+export const getClientesCacheados = (): Cliente[] => {
+  try {
+    const raw = localStorage.getItem('sumaq_clientes_local');
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
 };
 
 export const fetchClientes = async (): Promise<Cliente[]> => {

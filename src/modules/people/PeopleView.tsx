@@ -4,13 +4,14 @@ import {
   Trash2, Truck, Search, MapPin, MessageCircle, Pencil 
 } from 'lucide-react';
 import { Operario, Vehiculo, Cliente } from '../../types';
-import { fetchOperarios, saveOperarioToSupabase, deleteOperario } from '../../integrations/supabase-operators/operators';
+import { fetchOperarios, getOperariosCacheados, saveOperarioToSupabase, deleteOperario } from '../../integrations/supabase-operators/operators';
 import { isOperatorsSupabaseConfigured } from '../../integrations/supabase-operators/client';
 import { 
   getVansPersonalizadas, 
   addVanToFlota, 
   deleteVanFromFlota,
   fetchClientes,
+  getClientesCacheados,
   saveCliente,
   deleteCliente,
   DISTRITOS_LIMA
@@ -27,8 +28,8 @@ export const PeopleView: React.FC = () => {
   const [subtab, setSubtab] = useState<'colaboradores' | 'clientes' | 'vans'>('colaboradores');
 
   // Estado para Operarios
-  const [personas, setPersonas] = useState<Operario[]>([]);
-  const [cargando, setCargando] = useState<boolean>(true);
+  const [personas, setPersonas] = useState<Operario[]>(() => getOperariosCacheados());
+  const [cargando, setCargando] = useState<boolean>(false);
   const [mostrarModal, setMostrarModal] = useState<boolean>(false);
   const [editando, setEditando] = useState<Operario | null>(null);
 
@@ -45,7 +46,7 @@ export const PeopleView: React.FC = () => {
   const [guardando, setGuardando] = useState<boolean>(false);
 
   // Estado para Clientes
-  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [clientes, setClientes] = useState<Cliente[]>(() => getClientesCacheados());
   const [cargandoClientes, setCargandoClientes] = useState<boolean>(false);
   const [busquedaCliente, setBusquedaCliente] = useState<string>('');
   const [mostrarModalCliente, setMostrarModalCliente] = useState<boolean>(false);
@@ -64,8 +65,9 @@ export const PeopleView: React.FC = () => {
   const isOpsSupa = isOperatorsSupabaseConfigured();
 
   const cargar = async () => {
-    setCargando(true);
-    setCargandoClientes(true);
+    // Spinner solo si el caché está vacío; si hay datos se muestran y se refrescan en segundo plano
+    setCargando(personas.length === 0);
+    setCargandoClientes(clientes.length === 0);
     try {
       const [opsData, clisData] = await Promise.all([
         fetchOperarios(),

@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { fetchWithTimeout } from '../supabase-main/client';
 
 export const REPO_DEFAULT_OPS_URL = 'https://eszshwdyvfuzynnvedxi.supabase.co';
 export const REPO_DEFAULT_OPS_KEY = 'sb_publishable_0jQCEYJ-jUqdhnehK7X3ig_bIgiOChy';
@@ -28,6 +29,7 @@ export const initOperatorsSupabase = (customUrl?: string, customKey?: string): S
   if (url && key && url.startsWith('http')) {
     try {
       operatorsClient = createClient(url, key, {
+        global: { fetch: fetchWithTimeout },
         auth: {
           persistSession: false,
           autoRefreshToken: true,

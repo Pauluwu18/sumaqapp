@@ -7,13 +7,14 @@ import {
 import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
 import { 
   fetchServiciosPorFecha, 
+  getServiciosCacheadosPorFecha,
   deleteServicioRecord, 
   subscribeToServiciosRealtime,
   reorderServicios,
   getVansPersonalizadas,
   VANS_DEFAULT 
 } from '../../integrations/supabase-main/services';
-import { fetchOperarios } from '../../integrations/supabase-operators/operators';
+import { fetchOperarios, getOperariosCacheados } from '../../integrations/supabase-operators/operators';
 import { exportarAgendaExcel } from './ExcelExport';
 import { AgendaTableRow } from './AgendaTableRow';
 import { getTodayKey, formatMontoSoles } from '../../utils/businessRules';
@@ -30,10 +31,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   onEditService
 }) => {
   const [fecha, setFecha] = useState<string>(getTodayKey());
-  const [servicios, setServicios] = useState<ServicioAgenda[]>([]);
-  const [operarios, setOperarios] = useState<Operario[]>([]);
+  // Se pinta al instante con el caché local; Supabase lo actualiza en segundo plano
+  const [servicios, setServicios] = useState<ServicioAgenda[]>(() => getServiciosCacheadosPorFecha(getTodayKey()));
+  const [operarios, setOperarios] = useState<Operario[]>(() => getOperariosCacheados());
   const [vehiculos, setVehiculos] = useState<Vehiculo[]>(() => getVansPersonalizadas());
-  const [cargando, setCargando] = useState<boolean>(true);
+  const [cargando, setCargando] = useState<boolean>(false);
   
   // Turno seleccionado: Mañana, Tarde o Extras
   const [filtroTurno, setFiltroTurno] = useState<TurnoHorario>('Mañana');
@@ -44,7 +46,12 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const cargarDatos = async (fechaActual = fecha, silencioso = false) => {
-    if (!silencioso) setCargando(true);
+    if (!silencioso) {
+      // Mostrar de inmediato lo que haya en caché; el spinner solo si no hay nada
+      const cache = getServiciosCacheadosPorFecha(fechaActual);
+      setServicios(cache);
+      setCargando(cache.length === 0);
+    }
     try {
       const [svcData, opsData] = await Promise.all([
         fetchServiciosPorFecha(fechaActual),

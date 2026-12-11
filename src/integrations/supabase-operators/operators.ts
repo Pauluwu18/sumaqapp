@@ -125,7 +125,22 @@ const setLocalOperators = (list: Operario[]) => {
   localStorage.setItem('sumaq_operators_local', JSON.stringify(list));
 };
 
-export const fetchOperarios = async (): Promise<Operario[]> => {
+// Lectura síncrona del caché local para pintar la pantalla al instante
+export const getOperariosCacheados = (): Operario[] => getLocalOperators();
+
+// Comparte una misma petición en curso entre todas las vistas que la piden a la vez
+let operariosEnCurso: Promise<Operario[]> | null = null;
+
+export const fetchOperarios = (): Promise<Operario[]> => {
+  if (!operariosEnCurso) {
+    operariosEnCurso = fetchOperariosRemoto().finally(() => {
+      operariosEnCurso = null;
+    });
+  }
+  return operariosEnCurso;
+};
+
+const fetchOperariosRemoto = async (): Promise<Operario[]> => {
   const supa = getOperatorsSupabase();
   if (supa) {
     try {
