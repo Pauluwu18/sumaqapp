@@ -202,3 +202,41 @@
 .pro-root .pro-reuse .accent-\[\#00CED1\] {
   accent-color: var(--pro-primary) !important;
 }
+
+/* ===== Intro del Modo PRO ===== */
+.pro-root .pro-intro {
+  position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, #0b2a63 0%, #050f24 70%);
+  cursor: pointer; opacity: 1; transition: opacity .6s ease, transform .6s ease;
+}
+.pro-root .pro-intro-salir { opacity: 0; transform: scale(1.04); pointer-events: none; }
+.pro-root .pro-intro-glow {
+  position: absolute; width: 640px; height: 640px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(79,195,247,.35), transparent 65%);
+  animation: pro-intro-glow 2.8s ease-out both;
+}
+.pro-root .pro-intro-centro { position: relative; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.pro-root .pro-intro-logo {
+  width: min(560px, 62vw); height: auto;
+  filter: drop-shadow(0 10px 40px rgba(30,136,229,.55)) brightness(1.35) saturate(1.1);
+  animation: pro-intro-logo 1.4s cubic-bezier(.2,.8,.2,1) both;
+}
+.pro-root .pro-intro-barra { width: 220px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
+.pro-root .pro-intro-barra span {
+  display: block; height: 100%; width: 100%; transform-origin: left; border-radius: 3px;
+  background: linear-gradient(90deg, #1e88e5, #4fc3f7); animation: pro-intro-barra 2.4s ease-in-out .3s both;
+}
+.pro-root .pro-intro-texto {
+  color: #dbf1fe; letter-spacing: .5em; text-transform: uppercase; font-size: 13px; font-weight: 700;
+  animation: pro-intro-texto 1s ease .9s both;
+}
+@keyframes pro-intro-logo {
+  0% { opacity: 0; transform: translateY(24px) scale(.82); filter: blur(12px) drop-shadow(0 0 0 transparent); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes pro-intro-glow { 0% { opacity: 0; transform: scale(.4); } 40% { opacity: 1; } 100% { opacity: .55; transform: scale(1.15); } }
+@keyframes pro-intro-barra { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }
+@keyframes pro-intro-texto { 0% { opacity: 0; letter-spacing: .1em; } 100% { opacity: .9; letter-spacing: .5em; } }
+@media (prefers-reduced-motion: reduce) {
+  .pro-root .pro-intro-logo, .pro-root .pro-intro-glow, .pro-root .pro-intro-barra span, .pro-root .pro-intro-texto { animation: none; }
+}

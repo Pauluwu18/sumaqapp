@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Home, CalendarDays, Users, Tags, BarChart3, LineChart, Settings, RefreshCw, Moon, Sun,
   Sparkles, KeyRound, LogOut, Plus, ArrowLeft
@@ -13,6 +13,7 @@ import { ServicesCatalogView } from '../modules/catalog/ServicesCatalogView';
 import { CajaView } from '../modules/caja/CajaView';
 import { SettingsView } from '../modules/settings/SettingsView';
 import { CreateServiceView } from '../modules/services/CreateServiceView';
+import { ProIntro } from './ProIntro';
 import { ChangePasswordModal } from '../components/ui/ChangePasswordModal';
 
 export type ProTab = 'inicio' | 'agendas' | 'clientes' | 'servicios' | 'reportes' | 'finanzas' | 'configuracion' | 'crear';
@@ -49,6 +50,8 @@ export const ProShell: React.FC<ProShellProps> = ({
   const [tab, setTab] = useState<ProTab>('inicio');
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [modalPass, setModalPass] = useState(false);
+  const [intro, setIntro] = useState(true);
+  const terminarIntro = useCallback(() => setIntro(false), []);
   const menuRef = useRef<HTMLDivElement>(null);
   const oscuro = theme === 'dark';
 
@@ -69,6 +72,7 @@ export const ProShell: React.FC<ProShellProps> = ({
 
   return (
     <div className={`pro-root ${oscuro ? 'pro-dark' : 'pro-light'} min-h-screen flex`}>
+      {intro && <ProIntro onTerminar={terminarIntro} />}
       {/* Menú lateral */}
       <aside className="w-64 shrink-0 sticky top-0 h-screen flex flex-col p-4 gap-5 border-r border-[var(--pro-border)] bg-[var(--pro-panel)]">
         <div className="flex flex-col items-center gap-2 pt-1">
