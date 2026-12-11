@@ -17,6 +17,8 @@ import {
 import { fetchOperarios, getOperariosCacheados } from '../../integrations/supabase-operators/operators';
 import { exportarAgendaExcel } from './ExcelExport';
 import { AgendaTableRow } from './AgendaTableRow';
+import { EtiquetasSheet } from './EtiquetasSheet';
+import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
 import { getTodayKey, formatMontoSoles } from '../../utils/businessRules';
 
 interface AgendaViewProps {
@@ -40,6 +42,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   // Turno seleccionado: Mañana, Tarde o Extras
   const [filtroTurno, setFiltroTurno] = useState<TurnoHorario>('Mañana');
   const [busqueda, setBusqueda] = useState<string>('');
+
+  // Etiquetas (como WhatsApp Business): filtro, hoja para etiquetar y gestión del catálogo
+  const { catalogo: etiquetasCatalogo, asignaciones, etiquetasDe } = useEtiquetas();
+  const [filtroEtiqueta, setFiltroEtiqueta] = useState<string>('todas'); // 'todas' | 'sin' | id
+  const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
   // Estado para Drag and Drop
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -103,6 +110,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     .sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
 
   const serviciosFiltrados = serviciosDelTurno.filter(s => {
+    if (filtroEtiqueta === 'sin' && (asignaciones[s.id] || []).length > 0) return false;
+    if (filtroEtiqueta !== 'todas' && filtroEtiqueta !== 'sin' && !(asignaciones[s.id] || []).includes(filtroEtiqueta)) return false;
     if (!busqueda.trim()) return true;
     const q = busqueda.toLowerCase();
     return (
@@ -110,7 +119,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       s.telefono.includes(q) ||
       s.direccion.toLowerCase().includes(q) ||
       s.distrito.toLowerCase().includes(q) ||
-      s.servicio_detalle.toLowerCase().includes(q)
+      s.servicio_detalle.toLowerCase().includes(q) ||
+      etiquetasDe(s.id).some(e => e.nombre.toLowerCase().includes(q))
     );
   });
 
@@ -325,6 +335,38 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             Ingreso Turno: S/ {formatMontoSoles(totalRecaudadoTurno)}
           </div>
         </div>
+
+        {/* Filtro por etiquetas (como en WhatsApp Business) */}
+        <div className="flex items-center gap-2 overflow-x-auto -mx-4 px-4 pb-0.5 [scrollbar-width:none]">
+          {[
+            { id: 'todas', nombre: 'Todas', color: '', n: servicios.filter(s => s.estado !== 'CANCELADO').length },
+            ...etiquetasCatalogo.map(e => ({ id: e.id, nombre: e.nombre, color: e.color, n: servicios.filter(s => s.estado !== 'CANCELADO' && (asignaciones[s.id] || []).includes(e.id)).length })),
+            ...(etiquetasCatalogo.length ? [{ id: 'sin', nombre: 'Sin etiqueta', color: '#6B7A8F', n: servicios.filter(s => s.estado !== 'CANCELADO' && !(asignaciones[s.id] || []).length).length }] : [])
+          ].map(c => {
+            const activo = filtroEtiqueta === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setFiltroEtiqueta(c.id)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition cursor-pointer ${activo ? 'bg-[#252D38] border-[#00CED1]/60 text-[#F0F4F8]' : 'bg-transparent border-[#2E3847] text-[#8A9BB0] hover:text-[#F0F4F8]'}`}
+              >
+                {c.color && <i className="w-2.5 h-2.5 rounded-full" style={{ background: c.color }} />}
+                <span className="whitespace-nowrap">{c.nombre}</span>
+                <span className="text-[10px] opacity-70">{c.n}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setEtiquetando('gestion')}
+            className="shrink-0 w-8 h-8 rounded-full border border-[#2E3847] text-[#8A9BB0] hover:text-[#00CED1] flex items-center justify-center cursor-pointer"
+            title="Crear o administrar etiquetas"
+            aria-label="Crear o administrar etiquetas"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* 3. Encabezados de Tabla en Desktop (Idéntico a captura de referencia) */}
@@ -385,11 +427,17 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 onTouchDragOver={handleTouchDragOver}
                 onTouchDragEnd={handleTouchDragEnd}
                 isDragOverTarget={dragOverIndex === idx && draggedIndex !== null && draggedIndex !== idx}
+                etiquetas={etiquetasDe(svc.id)}
+                onEtiquetar={setEtiquetando}
               />
             ))
           )}
         </div>
       </div>
+
+      {etiquetando && (
+        <EtiquetasSheet servicio={etiquetando === 'gestion' ? null : etiquetando} onClose={() => setEtiquetando(null)} />
+      )}
     </div>
   );
 };

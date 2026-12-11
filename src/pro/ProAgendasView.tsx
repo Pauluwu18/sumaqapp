@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   CalendarDays, Users, CheckCircle2, Clock, Search, Plus, Download, Eye, Pencil, CalendarClock,
-  MoreHorizontal, Copy, MessageCircle, Trash2, X, ChevronLeft, ChevronRight, MapPin, RefreshCw
+  MoreHorizontal, Copy, MessageCircle, Trash2, X, ChevronLeft, ChevronRight, MapPin, RefreshCw, Tag
 } from 'lucide-react';
 import { ServicioAgenda, EstadoServicio, Cliente } from '../types';
 import {
@@ -10,6 +10,8 @@ import {
   deleteServicioRecord, subscribeToServiciosRealtime
 } from '../integrations/supabase-main/services';
 import { exportarAgendaExcel } from '../modules/agenda/ExcelExport';
+import { EtiquetasSheet } from '../modules/agenda/EtiquetasSheet';
+import { useEtiquetas } from '../integrations/supabase-main/etiquetas';
 import {
   ESTADOS, EstadoBadge, StatCard, Variacion, variacion, montoServicio, soles,
   fechaLocal, sumarDias, fechaCorta
@@ -63,6 +65,9 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
   const [filtroServicio, setFiltroServicio] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<'' | EstadoServicio>('');
   const [pagina, setPagina] = useState(1);
+  const { catalogo: etiquetasCat, asignaciones, etiquetasDe } = useEtiquetas();
+  const [filtroEtiqueta, setFiltroEtiqueta] = useState('');
+  const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
   const [servicios, setServicios] = useState<ServicioAgenda[]>([]);
   const [semana, setSemana] = useState<ServicioAgenda[]>([]); // hoy y los 7 días previos (para estadísticas)
@@ -138,6 +143,7 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
     return servicios
       .filter(s => !filtroEstado || s.estado === filtroEstado)
       .filter(s => !filtroServicio || nombresServicio(s).includes(filtroServicio))
+      .filter(s => !filtroEtiqueta || (filtroEtiqueta === 'sin' ? !(asignaciones[s.id] || []).length : (asignaciones[s.id] || []).includes(filtroEtiqueta)))
       .filter(s => {
         if (!q) return true;
         return [s.cliente_nombre, s.telefono, s.telefono_secundario, s.distrito, s.direccion, s.servicio_detalle, ...nombresServicio(s)]
@@ -147,9 +153,9 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
       .sort((a, b) => (a.fecha + (a.horario === 'Mañana' ? 0 : a.horario === 'Tarde' ? 1 : 2) + String(a.orden ?? 0).padStart(4, '0')).localeCompare(
         b.fecha + (b.horario === 'Mañana' ? 0 : b.horario === 'Tarde' ? 1 : 2) + String(b.orden ?? 0).padStart(4, '0')
       ));
-  }, [servicios, busqueda, filtroEstado, filtroServicio]);
+  }, [servicios, busqueda, filtroEstado, filtroServicio, filtroEtiqueta, asignaciones]);
 
-  useEffect(() => setPagina(1), [busqueda, filtroEstado, filtroServicio]);
+  useEffect(() => setPagina(1), [busqueda, filtroEstado, filtroServicio, filtroEtiqueta]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
@@ -291,6 +297,14 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
             <option key={e} value={e}>{ESTADOS[e].label}</option>
           ))}
         </select>
+        <select value={filtroEtiqueta} onChange={e => setFiltroEtiqueta(e.target.value)} className="pro-input px-3 py-2.5 text-sm font-semibold cursor-pointer max-w-[170px]" aria-label="Filtrar por etiqueta">
+          <option value="">Todas las etiquetas</option>
+          {etiquetasCat.map(e => (<option key={e.id} value={e.id}>{e.nombre}</option>))}
+          {etiquetasCat.length > 0 && <option value="sin">Sin etiqueta</option>}
+        </select>
+        <button type="button" onClick={() => setEtiquetando('gestion')} className="pro-btn-ghost flex items-center gap-2 px-3 py-2.5 text-sm font-bold cursor-pointer" title="Crear o administrar etiquetas">
+          <Tag className="w-4 h-4 text-[var(--pro-accent)]" /> Etiquetas
+        </button>
         <button type="button" onClick={exportar} className="pro-btn-ghost flex items-center gap-2 px-4 py-2.5 text-sm font-bold cursor-pointer">
           <Download className="w-4 h-4 text-[var(--pro-good)]" /> Exportar Excel
         </button>
@@ -340,6 +354,15 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
                         <div className="min-w-0">
                           <p className="font-bold text-[var(--pro-text)] truncate">{s.cliente_nombre}</p>
                           <p className="text-[11px] text-[var(--pro-muted)] truncate flex items-center gap-1"><MapPin className="w-3 h-3" />{s.distrito || '—'}</p>
+                          {etiquetasDe(s.id).length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {etiquetasDe(s.id).map(et => (
+                                <span key={et.id} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-bold text-[var(--pro-text)]" style={{ borderColor: `${et.color}88`, background: `${et.color}22` }}>
+                                  <i className="w-1.5 h-1.5 rounded-full" style={{ background: et.color }} />{et.nombre}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -396,6 +419,9 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
                           <div className="absolute right-0 top-11 z-30 w-56 pro-panel p-1.5 shadow-2xl text-left" onClick={e => e.stopPropagation()}>
                             <button type="button" onClick={() => { setMenuAbierto(null); onShareService(s); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[var(--pro-text)] hover:bg-[var(--pro-card-hover)] cursor-pointer">
                               <MessageCircle className="w-4 h-4 text-[var(--pro-good)]" /> Compartir por WhatsApp
+                            </button>
+                            <button type="button" onClick={() => { setMenuAbierto(null); setEtiquetando(s); }} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-[var(--pro-text)] hover:bg-[var(--pro-card-hover)] cursor-pointer">
+                              <Tag className="w-4 h-4 text-[var(--pro-accent)]" /> Etiquetar
                             </button>
                             <p className="px-3 pt-2 pb-1 text-[10px] font-black uppercase tracking-wide text-[var(--pro-faint)]">Cambiar estado</p>
                             {(Object.keys(ESTADOS) as EstadoServicio[]).filter(e => e !== s.estado).map(e => {
@@ -514,6 +540,7 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
           </aside>
         </div>
       )}
+      {etiquetando && <EtiquetasSheet servicio={etiquetando === 'gestion' ? null : etiquetando} onClose={() => setEtiquetando(null)} />}
     </div>
   );
 };

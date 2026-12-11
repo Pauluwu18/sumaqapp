@@ -39,12 +39,12 @@ export const formatearPrecioLimpio = (monto: number): string => {
  * Fecha 📆: Domingo 1 noviembre
  * Hora de llegada⌚: 1:30pm - 2:30pm Aprox 
  * Nombre 📛: Alexandra Roulet Origgi
- * Teléfono📱: 987768805 / 912345678 (si hay número opcional)
+ * (Sin teléfono: el operario no ve el número del cliente; la gestión habla con el cliente)
  * Dirección 🧭: Clemente X 110 dpto.502 (Magdalena del Mar) 
  * (Solo se incluye link si fue agendado explícitamente)
  * Servicio 🧽: 6 sillas + 6 sillas + butaca 
  * Precio 🏷️: S/140
- * Método de pago: Yape o Plin
+ * Método de pago💰: Yape o Plin
  */
 export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
   const fechaStr = formatearFechaEspanol(svc.fecha);
@@ -58,11 +58,6 @@ export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
   if (svc.referencia && svc.referencia.trim()) {
     direccionCompleta += ` (Ref: ${svc.referencia.trim()})`;
   }
-
-  // Teléfono principal y teléfono secundario opcional
-  const telefonoTexto = (svc.telefono_secundario && svc.telefono_secundario.trim())
-    ? `${svc.telefono} / ${svc.telefono_secundario.trim()}`
-    : svc.telefono;
 
   // Servicio detalle: si tiene items los une con " + "
   let servicioTexto = svc.servicio_detalle;
@@ -98,7 +93,6 @@ export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
     `Fecha 📆: ${fechaStr}`,
     `Hora de llegada⌚: ${horaStr}`,
     `Nombre 📛: ${svc.cliente_nombre}`,
-    `Teléfono📱: ${telefonoTexto}`,
     `Dirección 🧭: ${direccionCompleta}`,
   ];
 
@@ -110,7 +104,7 @@ export const generarOrdenWhatsAppOperario = (svc: ServicioAgenda): string => {
   lineas.push(
     `Servicio 🧽: ${servicioTexto}`,
     `Precio 🏷️: ${precioTexto}`,
-    `Método de pago: ${metodoPago}`
+    `Método de pago💰: ${metodoPago}`
   );
 
   if (svc.comentarios && svc.comentarios.trim()) {

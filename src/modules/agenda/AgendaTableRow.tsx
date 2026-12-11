@@ -10,6 +10,7 @@ import {
   updateServicioMontoExtra 
 } from '../../integrations/supabase-main/services';
 import { formatMontoSoles } from '../../utils/businessRules';
+import type { Etiqueta } from '../../integrations/supabase-main/etiquetas';
 
 interface AgendaTableRowProps {
   servicio: ServicioAgenda;
@@ -28,6 +29,9 @@ interface AgendaTableRowProps {
   onTouchDragOver: (targetIndex: number) => void;
   onTouchDragEnd: () => void;
   isDragOverTarget?: boolean;
+  /** Etiquetas del servicio y acción de etiquetar (mantener presionado o clic derecho) */
+  etiquetas?: Etiqueta[];
+  onEtiquetar?: (svc: ServicioAgenda) => void;
 }
 
 export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
@@ -46,7 +50,9 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   onTouchDragStart,
   onTouchDragOver,
   onTouchDragEnd,
-  isDragOverTarget
+  isDragOverTarget,
+  etiquetas = [],
+  onEtiquetar
 }) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const [modalExtra, setModalExtra] = useState(false);
@@ -106,12 +112,51 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
     onTouchDragEnd();
   };
 
+  // Mantener presionado (celular) o clic derecho (PC) abre las etiquetas.
+  // Se ignora sobre botones, selectores y el asa de arrastre para no estorbar sus gestos.
+  const lpTimer = useRef<number | undefined>(undefined);
+  const lpInicio = useRef<{ x: number; y: number } | null>(null);
+  const lpDisparado = useRef(false);
+  const esControl = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('button, select, input, textarea, a, [draggable="true"]');
+  const cancelarLp = () => {
+    window.clearTimeout(lpTimer.current);
+    lpInicio.current = null;
+  };
+  const iniciarLp = (e: React.PointerEvent) => {
+    if (!onEtiquetar || esControl(e.target) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    lpDisparado.current = false;
+    lpInicio.current = { x: e.clientX, y: e.clientY };
+    lpTimer.current = window.setTimeout(() => {
+      lpDisparado.current = true;
+      try { navigator.vibrate?.(25); } catch (_) {}
+      onEtiquetar(servicio);
+    }, 550);
+  };
+  const moverLp = (e: React.PointerEvent) => {
+    const i = lpInicio.current;
+    if (i && Math.hypot(e.clientX - i.x, e.clientY - i.y) > 10) cancelarLp();
+  };
+
   const isCancelado = servicio.estado === 'CANCELADO';
 
   return (
     <div
       ref={rowRef}
       data-agenda-row-index={index}
+      onPointerDown={iniciarLp}
+      onPointerMove={moverLp}
+      onPointerUp={cancelarLp}
+      onPointerCancel={cancelarLp}
+      onPointerLeave={cancelarLp}
+      onContextMenu={(e) => {
+        if (!onEtiquetar) return;
+        if (lpDisparado.current || !esControl(e.target)) {
+          e.preventDefault();
+          if (!lpDisparado.current) onEtiquetar(servicio);
+          lpDisparado.current = false;
+        }
+      }}
+      style={{ WebkitTouchCallout: 'none' } as React.CSSProperties}
       onDragOver={(e) => onDragOver(e, index)}
       onDrop={(e) => onDrop(e, index)}
       className={`group relative bg-[#13171C] hover:bg-[#181D23] border rounded-xl p-3 lg:px-4 lg:py-3 transition-all ${
@@ -178,6 +223,17 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
                 </span>
               )}
             </div>
+
+            {etiquetas.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {etiquetas.map(et => (
+                  <span key={et.id} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-bold text-[#F0F4F8] max-w-[200px]" style={{ borderColor: `${et.color}88`, background: `${et.color}22` }}>
+                    <i className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: et.color }} />
+                    <span className="truncate">{et.nombre}</span>
+                  </span>
+                ))}
+              </div>
+            )}
 
             {servicio.comentarios && (
               <p className="text-[10px] text-amber-400/90 italic truncate max-w-[220px]">
