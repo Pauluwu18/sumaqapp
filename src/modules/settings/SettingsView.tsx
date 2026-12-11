@@ -5,9 +5,15 @@ import {
 } from 'lucide-react';
 import { isMainSupabaseConfigured, getMainSupabaseConfig } from '../../integrations/supabase-main/client';
 import { isOperatorsSupabaseConfigured } from '../../integrations/supabase-operators/client';
+import { PerfilesManager } from '../auth/PerfilesManager';
 import { notifyServiciosChange } from '../../integrations/supabase-main/services';
 
-export const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  /** Solo los administradores ven y administran los perfiles de usuario */
+  gestionarPerfiles?: { actor: string } | null;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ gestionarPerfiles = null }) => {
   const [sincronizando, setSincronizando] = useState(false);
   const [mensaje, setMensaje] = useState('');
   
@@ -106,6 +112,8 @@ export const SettingsView: React.FC = () => {
             <span>{sincronizando ? 'Sincronizando...' : 'Comprobar Sincronización en Vivo'}</span>
           </button>
         </div>
+
+        {gestionarPerfiles && <PerfilesManager actor={gestionarPerfiles.actor} />}
 
         {/* 2. PROTECCIÓN DE CREDENCIALES */}
         <div className="bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-2.5">

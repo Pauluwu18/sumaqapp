@@ -7,12 +7,15 @@ interface BottomNavProps {
   activeTab: NavigationTab;
   onChangeTab: (tab: NavigationTab) => void;
   agendaBadgeCount?: number;
+  /** Pestañas que el perfil actual no puede usar */
+  ocultar?: NavigationTab[];
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
-  agendaBadgeCount = 0
+  agendaBadgeCount = 0,
+  ocultar = []
 }) => {
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#111418]/95 backdrop-blur-xl border-t border-[#252D38] shadow-2xl max-w-lg lg:max-w-xl mx-auto safe-area-bottom rounded-t-2xl lg:rounded-t-3xl">
@@ -37,6 +40,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         </button>
 
         {/* 2. SERVICIOS (Catálogo y Precios) */}
+        {!ocultar.includes('servicios') && (
         <button
           type="button"
           onClick={() => onChangeTab('servicios')}
@@ -47,6 +51,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <Tag className={`w-5 h-5 ${activeTab === 'servicios' ? 'stroke-[2.5]' : ''}`} />
           <span className="text-[10px] mt-1 font-medium">Servicios</span>
         </button>
+        )}
 
         {/* BOTÓN CENTRAL: CREAR AGENDA */}
         <div className="flex-1 flex justify-center -mt-6">
@@ -89,6 +94,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         </button>
 
         {/* 5. MÁS / ESTADO */}
+        {!ocultar.includes('ajustes') && (
         <button
           type="button"
           onClick={() => onChangeTab('ajustes')}
@@ -99,6 +105,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <SlidersHorizontal className={`w-5 h-5 ${activeTab === 'ajustes' ? 'stroke-[2.5]' : ''}`} />
           <span className="text-[10px] mt-1 font-medium">Más</span>
         </button>
+        )}
       </div>
     </nav>
   );

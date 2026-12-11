@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { fetchPerfiles, cambiarClavePerfil } from '../../integrations/supabase-main/perfiles';
 
 interface ChangePasswordModalProps {
   username: string;
@@ -13,7 +14,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ userna
   const [passError, setPassError] = useState('');
   const [passSuccess, setPassSuccess] = useState(false);
 
-  const handleGuardarContrasena = (e: React.FormEvent) => {
+  const handleGuardarContrasena = async (e: React.FormEvent) => {
     e.preventDefault();
     setPassError('');
     if (!newPass.trim()) {
@@ -24,7 +25,19 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ userna
       setPassError('Las contraseñas no coinciden');
       return;
     }
-    localStorage.setItem('sumaq_admin_password', newPass);
+    if (username.toUpperCase() === 'ADMIN') {
+      localStorage.setItem('sumaq_admin_password', newPass);
+    } else {
+      // Perfiles creados por el administrador: la clave se actualiza en la base de datos (con hash)
+      try {
+        const perfil = (await fetchPerfiles()).find(p => p.username === username.toLowerCase());
+        if (!perfil) throw new Error('No se encontró tu perfil.');
+        await cambiarClavePerfil(perfil.id, newPass);
+      } catch (err) {
+        setPassError((err as Error).message || 'No se pudo cambiar la contraseña');
+        return;
+      }
+    }
     setPassSuccess(true);
     setTimeout(() => {
       setPassSuccess(false);

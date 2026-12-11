@@ -9,6 +9,7 @@ import { SettingsView } from './modules/settings/SettingsView';
 import { CajaView } from './modules/caja/CajaView';
 import { WhatsAppSummary } from './modules/services/WhatsAppSummary';
 import { EditServiceModal } from './modules/services/EditServiceModal';
+import { revalidarSesion } from './integrations/supabase-main/perfiles';
 import { LoginView } from './modules/auth/LoginView';
 import { ServicioAgenda } from './types';
 import { ProShell } from './pro/ProShell';
@@ -46,7 +47,31 @@ export default function App() {
   const esEscritorio = useEsEscritorio();
   const [proMode, setProMode] = useState<boolean>(() => leerModoPro(currentUser?.username));
   const puedeUsarPro = currentUser?.role === 'Administrador';
+  // Permisos por rol: el Asistente solo usa Agenda, Personas y Caja
+  const esAdmin = currentUser?.role === 'Administrador';
+  const TABS_OCULTAS_ASISTENTE: NavigationTab[] = ['servicios', 'ajustes'];
+  const ocultarTabs: NavigationTab[] = esAdmin ? [] : TABS_OCULTAS_ASISTENTE;
   const proActivo = Boolean(currentUser) && proMode && esEscritorio && puedeUsarPro;
+
+  useEffect(() => {
+    if (ocultarTabs.includes(activeTab)) setActiveTab('agenda');
+  }, [activeTab, esAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sesiones de perfiles creados por el admin: si lo desactivaron/eliminaron o cambió su rol, se aplica al instante
+  useEffect(() => {
+    const u = currentUser?.username;
+    if (!u || u === 'ADMIN') return;
+    revalidarSesion(u).then(r => {
+      if (r === 'invalido') {
+        localStorage.removeItem('sumaq_auth_user');
+        setCurrentUser(null);
+      } else if (r && r.rol !== currentUser?.role) {
+        const actualizado = { username: u, role: r.rol };
+        localStorage.setItem('sumaq_auth_user', JSON.stringify(actualizado));
+        setCurrentUser(actualizado);
+      }
+    });
+  }, [currentUser?.username]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setProMode(leerModoPro(currentUser?.username));
@@ -163,7 +188,7 @@ export default function App() {
             setRefreshKey(prev => prev + 1);
             showNotification('🔄 Agenda sincronizada');
           }}
-          onOpenSettings={() => setActiveTab('ajustes')}
+          onOpenSettings={() => (esAdmin ? setActiveTab('ajustes') : showNotification('Configuración solo para administradores'))}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onLogout={handleLogout}
@@ -191,7 +216,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'servicios' && (
+          {activeTab === 'servicios' && esAdmin && (
             <ServicesCatalogView />
           )}
 
@@ -210,8 +235,8 @@ export default function App() {
             <CajaView usuario={currentUser.username} onNotify={showNotification} />
           )}
 
-          {activeTab === 'ajustes' && (
-            <SettingsView />
+          {activeTab === 'ajustes' && esAdmin && (
+            <SettingsView gestionarPerfiles={{ actor: currentUser.username }} />
           )}
         </main>
 
@@ -220,6 +245,7 @@ export default function App() {
           <BottomNav
             activeTab={activeTab}
             onChangeTab={setActiveTab}
+            ocultar={ocultarTabs}
           />
         )}
 

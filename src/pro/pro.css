@@ -282,7 +282,6 @@
 /* Tarjetas y paneles */
 .pro-dark .pro-card,
 .pro-dark .pro-panel {
-  position: relative;
   background:
     linear-gradient(145deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 45%, rgba(255, 255, 255, 0.03) 100%),
     var(--pro-glass);
@@ -294,6 +293,15 @@
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   backdrop-filter: blur(14px) saturate(140%);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease, filter 0.2s ease;
+}
+/* Posición relativa solo si el elemento no es flotante (menús y tooltips usan absolute) */
+.pro-dark .pro-card:not(.absolute):not(.fixed):not(.sticky) { position: relative; }
+/* Menús y tooltips flotantes: cristal casi opaco para que no se transparente el contenido de atrás */
+.pro-dark .pro-panel.absolute,
+.pro-dark .pro-card.absolute {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)), rgba(9, 22, 48, 0.97);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
 }
 /* Sin soporte de backdrop-filter: fondo más sólido para no perder legibilidad */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

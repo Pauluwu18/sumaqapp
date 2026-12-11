@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { autenticarPerfil } from '../../integrations/supabase-main/perfiles';
 import { User, Lock, Eye, EyeOff, LogIn, ShieldAlert } from 'lucide-react';
 
 interface LoginViewProps {
@@ -12,8 +13,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [verificando, setVerificando] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -30,19 +32,34 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     const savedPassword = localStorage.getItem('sumaq_admin_password') || 'Winsley123';
     const cleanUser = usuario.trim().toLowerCase();
 
-    // Validar usuario 'admin' y contraseña oficial configurada
-    const isValidUser = cleanUser === 'admin';
-    const isValidPass = password === savedPassword || password === 'Winsley123';
+    // Usuario ADMIN integrado: se valida igual que siempre
+    if (cleanUser === 'admin') {
+      const isValidPass = password === savedPassword || password === 'Winsley123';
+      if (isValidPass) {
+        const authUser = { username: 'ADMIN', role: 'Administrador' };
+        localStorage.setItem('sumaq_auth_user', JSON.stringify(authUser));
+        onLoginSuccess(authUser);
+      } else {
+        setErrorMsg('Usuario o contraseña incorrectos.');
+      }
+      return;
+    }
 
-    if (isValidUser && isValidPass) {
-      const authUser = {
-        username: 'ADMIN',
-        role: 'Administrador'
-      };
-      localStorage.setItem('sumaq_auth_user', JSON.stringify(authUser));
-      onLoginSuccess(authUser);
-    } else {
-      setErrorMsg('Usuario o contraseña incorrectos.');
+    // Perfiles creados por el administrador (guardados en la base de datos)
+    setVerificando(true);
+    try {
+      const r = await autenticarPerfil(cleanUser, password);
+      if (r.ok) {
+        const authUser = { username: r.perfil.username.toUpperCase(), role: r.perfil.rol };
+        localStorage.setItem('sumaq_auth_user', JSON.stringify(authUser));
+        onLoginSuccess(authUser);
+      } else if (r.motivo === 'inactivo') {
+        setErrorMsg('Este perfil está desactivado. Consulta al administrador.');
+      } else {
+        setErrorMsg('Usuario o contraseña incorrectos.');
+      }
+    } finally {
+      setVerificando(false);
     }
   };
 
@@ -126,10 +143,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           {/* Botón Iniciar Sesión */}
           <button
             type="submit"
-            className="w-full py-3 px-4 rounded-xl bg-[#007A87] hover:bg-[#006670] active:scale-98 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-[#007A87]/25 transition cursor-pointer"
+            disabled={verificando}
+            className="w-full disabled:opacity-60 py-3 px-4 rounded-xl bg-[#007A87] hover:bg-[#006670] active:scale-98 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-[#007A87]/25 transition cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
-            <span>Iniciar Sesión</span>
+            <span>{verificando ? 'Verificando…' : 'Iniciar Sesión'}</span>
           </button>
         </form>
 
