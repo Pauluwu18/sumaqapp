@@ -34,7 +34,7 @@ interface ProShellProps {
 }
 
 const MENU: { id: ProTab; label: string; icon: React.ElementType; titulo: string; descripcion: string }[] = [
-  { id: 'inicio', label: 'Inicio', icon: Home, titulo: 'Inicio', descripcion: 'Resumen del día y accesos rápidos' },
+  { id: 'inicio', label: 'Inicio', icon: Home, titulo: 'Inicio', descripcion: 'Resumen general de tu negocio' },
   { id: 'agendas', label: 'Agendas', icon: CalendarDays, titulo: 'Agendas de Servicios', descripcion: 'Organiza y despacha los servicios de limpieza de tus clientes' },
   { id: 'clientes', label: 'Clientes', icon: Users, titulo: 'Clientes y Colaboradores', descripcion: 'Directorio de clientes, operarios y flota' },
   { id: 'servicios', label: 'Servicios', icon: Tags, titulo: 'Catálogo de Servicios', descripcion: 'Servicios y precios disponibles' },
