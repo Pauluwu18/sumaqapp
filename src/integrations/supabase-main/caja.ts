@@ -24,6 +24,10 @@ export interface MovimientoCaja {
   sincronizado?: boolean; // solo local: false mientras no llegue a Supabase
 }
 
+export { CATEGORIAS_EXCEL, leerMetaConcepto, limpiarConcepto, armarConcepto } from './cajaCategorias';
+export type { CategoriaExcel } from './cajaCategorias';
+import { limpiarConcepto } from './cajaCategorias';
+
 const TABLA = 'movimientos_caja';
 const BUCKET = 'caja-fotos';
 const LS_KEY = 'sumaq_caja_local';
@@ -283,7 +287,7 @@ const montoCorto = (n: number) => (n % 1 === 0 ? String(n) : n.toFixed(2));
 
 export const formatearMovimiento = (m: MovimientoCaja): string => {
   const linea1 = `${m.tipo} S/${montoCorto(m.monto)}${m.operario ? ' ' + m.operario : ''}`;
-  const detalle = [m.concepto, m.metodo_pago && m.metodo_pago !== 'Efectivo' ? `(${m.metodo_pago})` : '']
+  const detalle = [limpiarConcepto(m.concepto), m.metodo_pago && m.metodo_pago !== 'Efectivo' ? `(${m.metodo_pago})` : '']
     .filter(Boolean)
     .join(' ');
   return detalle ? `${linea1}\n*${detalle}*` : linea1;

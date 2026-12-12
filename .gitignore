@@ -28,3 +28,6 @@ dist-ssr
 *.sw?
 
 *.apk
+
+# Reportes reales con sueldos: no subir a GitHub
+REPORTES SEMANALES*.xlsx

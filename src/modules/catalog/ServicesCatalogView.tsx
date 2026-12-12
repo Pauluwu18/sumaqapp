@@ -8,8 +8,12 @@ import {
   getCatalogoPersonalizado, 
   addServicioToCatalog, 
   updateServicioInCatalog,
-  deleteServicioFromCatalog 
+  deleteServicioFromCatalog,
+  getPagoPorPunto,
+  setPagoPorPunto
 } from '../../integrations/supabase-main/services';
+import { puntosDeSubcategoria } from '../../utils/puntos';
+import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
 import { formatMontoSoles } from '../../utils/businessRules';
 
 const CATEGORIAS_PREDEFINIDAS = [
@@ -25,6 +29,7 @@ interface EditModalState {
   nombre: string;
   precio: string;
   categoria: string;
+  puntos: string;
 }
 
 export const ServicesCatalogView: React.FC = () => {
@@ -33,6 +38,8 @@ export const ServicesCatalogView: React.FC = () => {
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState<string>('Muebles y Tapices');
   const [nombreServicio, setNombreServicio] = useState<string>('');
   const [precioServicio, setPrecioServicio] = useState<string>('120');
+  const [puntosServicio, setPuntosServicio] = useState<string>('1');
+  const [pagoPunto, setPagoPunto] = useState<string>(() => String(getPagoPorPunto()));
   const [mensaje, setMensaje] = useState<string>('');
 
   // Estado para editar un servicio existente
@@ -44,6 +51,13 @@ export const ServicesCatalogView: React.FC = () => {
 
   useEffect(() => {
     cargar();
+    // Si el otro dispositivo cambió el catálogo o el pago por punto, se refleja aquí
+    const alCambiar = () => {
+      cargar();
+      setPagoPunto(String(getPagoPorPunto()));
+    };
+    window.addEventListener(EVENTO_CONFIG, alCambiar);
+    return () => window.removeEventListener(EVENTO_CONFIG, alCambiar);
   }, []);
 
   const handleGuardar = (e: React.FormEvent) => {
@@ -53,7 +67,8 @@ export const ServicesCatalogView: React.FC = () => {
     addServicioToCatalog(
       categoriaSeleccionada.trim(),
       nombreServicio.trim(),
-      Number(precioServicio) || 0
+      Number(precioServicio) || 0,
+      Number(puntosServicio) >= 0 ? Number(puntosServicio) : 1
     );
 
     setNombreServicio('');
@@ -72,7 +87,8 @@ export const ServicesCatalogView: React.FC = () => {
       servicioAEditar.id,
       servicioAEditar.nombre.trim(),
       Number(servicioAEditar.precio) || 0,
-      servicioAEditar.categoria.trim()
+      servicioAEditar.categoria.trim(),
+      Number(servicioAEditar.puntos) >= 0 ? Number(servicioAEditar.puntos) : undefined
     );
 
     setServicioAEditar(null);
@@ -125,6 +141,28 @@ export const ServicesCatalogView: React.FC = () => {
       </div>
 
       <div className="p-4 space-y-4">
+        <div className="flex items-center justify-between gap-3 bg-[#13171C] border border-[#252D38] rounded-2xl px-4 py-3">
+          <div>
+            <p className="text-xs font-black text-[#F0F4F8]">Pago por punto (sueldo del operario)</p>
+            <p className="text-[10px] text-[#8A9BB0]">Sueldo = puntos de los servicios atendidos × este monto. Se usa en el Excel semanal.</p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-xs font-bold text-[#8A9BB0]">S/</span>
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={pagoPunto}
+              onChange={e => {
+                setPagoPunto(e.target.value);
+                if (Number(e.target.value) > 0) setPagoPorPunto(Number(e.target.value));
+              }}
+              className="w-20 px-2 py-1.5 text-sm font-black text-center bg-[#111418] border border-[#2E3847] rounded-xl text-amber-300 font-mono focus:outline-none focus:ring-1 focus:ring-[#00CED1]"
+              aria-label="Pago por punto"
+            />
+          </div>
+        </div>
+
         {mensaje && (
           <div className="p-3 bg-emerald-950/80 border border-emerald-800 text-emerald-300 text-xs font-bold rounded-2xl flex items-center gap-2 animate-in fade-in">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -153,6 +191,9 @@ export const ServicesCatalogView: React.FC = () => {
                   <div key={sub.id} className="px-4 py-3 flex items-center justify-between hover:bg-[#1E2530]/50 transition">
                     <span className="text-xs font-bold text-[#F0F4F8]">{sub.nombre}</span>
                     <div className="flex items-center gap-2.5">
+                      <span className="text-[11px] font-black text-amber-300 bg-amber-950/40 px-2 py-1 rounded-xl border border-amber-800/50 font-mono" title="Puntos para el sueldo">
+                        {puntosDeSubcategoria(sub)} pto{puntosDeSubcategoria(sub) === 1 ? '' : 's'}
+                      </span>
                       <span className="text-xs font-black text-emerald-400 bg-emerald-950/50 px-2.5 py-1 rounded-xl border border-emerald-800/60 font-mono">
                         S/ {formatMontoSoles(sub.precio_sugerido)}
                       </span>
@@ -164,7 +205,8 @@ export const ServicesCatalogView: React.FC = () => {
                           id: sub.id,
                           nombre: sub.nombre,
                           precio: String(sub.precio_sugerido),
-                          categoria: cat.nombre
+                          categoria: cat.nombre,
+                          puntos: String(puntosDeSubcategoria(sub))
                         })}
                         className="w-8 h-8 rounded-lg bg-[#111418] border border-[#252D38] text-[#8A9BB0] hover:text-[#00CED1] hover:bg-[#1E2530] flex items-center justify-center transition cursor-pointer"
                         title="Editar servicio y precio"
@@ -247,6 +289,21 @@ export const ServicesCatalogView: React.FC = () => {
                 />
               </div>
 
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-[#8A9BB0] uppercase">Puntos para el sueldo:</label>
+                <input
+                  type="number"
+                  required
+                  step="0.5"
+                  min="0"
+                  placeholder="1"
+                  value={puntosServicio}
+                  onChange={(e) => setPuntosServicio(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-amber-300 focus:ring-1 focus:ring-[#00CED1] focus:outline-none font-mono"
+                />
+                <p className="text-[10px] text-[#5A6D82]">Ej. un colchón de 1 plaza = 1 punto. El sueldo del operario = puntos × pago por punto.</p>
+              </div>
+
               <div className="pt-2 flex gap-2">
                 <button
                   type="button"
@@ -320,6 +377,21 @@ export const ServicesCatalogView: React.FC = () => {
                   onChange={(e) => setServicioAEditar({ ...servicioAEditar, precio: e.target.value })}
                   className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-emerald-400 focus:ring-1 focus:ring-[#00CED1] focus:outline-none font-mono"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-[#8A9BB0] uppercase">Puntos para el sueldo:</label>
+                <input
+                  type="number"
+                  required
+                  step="0.5"
+                  min="0"
+                  placeholder="1"
+                  value={servicioAEditar.puntos}
+                  onChange={(e) => setServicioAEditar({ ...servicioAEditar, puntos: e.target.value })}
+                  className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-amber-300 focus:ring-1 focus:ring-[#00CED1] focus:outline-none font-mono"
+                />
+                <p className="text-[10px] text-[#5A6D82]">Ej. un colchón de 1 plaza = 1 punto. El sueldo del operario = puntos × pago por punto.</p>
               </div>
 
               <div className="pt-2 flex gap-2">

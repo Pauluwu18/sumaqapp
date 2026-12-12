@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { descargarArchivo } from '../../utils/descargarArchivo';
 import { ServicioAgenda } from '../../types';
 import { formatearFechaEspanol } from '../../utils/whatsapp';
 import { TURNOS, normalizarTurno } from '../../utils/businessRules';
@@ -62,5 +63,6 @@ export const exportarAgendaExcel = (servicios: ServicioAgenda[], fechaStr: strin
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Agenda');
 
   const cleanDate = fechaStr.replace(/-/g, '');
-  XLSX.writeFile(workbook, `SUMAQ_Agenda_${cleanDate}.xlsx`);
+  const bytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+  void descargarArchivo(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `SUMAQ_Agenda_${cleanDate}.xlsx`);
 };

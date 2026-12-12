@@ -16,6 +16,7 @@ import { ServicioAgenda } from './types';
 import { ProShell } from './pro/ProShell';
 import { leerModoPro, guardarModoPro } from './pro/proMode';
 import { useEsEscritorio } from './utils/useMediaQuery';
+import { sincronizarConfig } from './integrations/supabase-main/config';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('agenda');
@@ -79,6 +80,15 @@ export default function App() {
         setCurrentUser(actualizado);
       }
     });
+  }, [currentUser?.username]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Catálogo con puntos y pago por punto compartidos entre celular y PC
+  useEffect(() => {
+    if (!currentUser) return;
+    void sincronizarConfig();
+    const alVolver = () => document.visibilityState === 'visible' && void sincronizarConfig();
+    document.addEventListener('visibilitychange', alVolver);
+    return () => document.removeEventListener('visibilitychange', alVolver);
   }, [currentUser?.username]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

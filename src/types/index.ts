@@ -12,6 +12,8 @@ export interface ItemServicio {
   valor_editable?: number;
   precio_unitario?: number;
   precio: number;
+  /** Puntos de sueldo por unidad (se guarda al agendar para que el reporte no cambie si luego editan el catálogo) */
+  puntos?: number;
 }
 
 export interface ServicioAgenda {
@@ -85,6 +87,8 @@ export interface SubcategoriaCatalogo {
   nombre: string;
   tipo_medida?: 'cantidad' | 'm2' | 'asientos' | 'plazas' | 'piezas' | 'unidad';
   precio_sugerido: number;
+  /** Puntos que vale el servicio para el sueldo del operario (editable en Servicios) */
+  puntos?: number;
   descripcion?: string;
 }
 

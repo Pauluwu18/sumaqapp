@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
-import { MovimientoCaja, calcularTotales } from '../../integrations/supabase-main/caja';
+import { descargarArchivo } from '../../utils/descargarArchivo';
+import { MovimientoCaja, calcularTotales, limpiarConcepto } from '../../integrations/supabase-main/caja';
 
 const fechaPeru = (iso: string) => {
   const [y, m, d] = iso.split('-');
@@ -22,7 +23,7 @@ export const exportarCajaExcel = (movimientos: MovimientoCaja[], desde: string, 
       m.tipo === 'ENTRADA' ? m.monto : '',
       m.tipo === 'SALIDA' ? m.monto : '',
       m.operario,
-      m.concepto,
+      limpiarConcepto(m.concepto),
       m.metodo_pago,
       m.registrado_por,
       m.foto_url ? 'Ver foto' : m.tiene_foto ? 'Pendiente de subir' : ''
@@ -76,5 +77,6 @@ export const exportarCajaExcel = (movimientos: MovimientoCaja[], desde: string, 
   XLSX.utils.book_append_sheet(wb, ws2, 'Resumen por día');
 
   const nombre = desde === hasta ? `Caja_SUMAQ_${desde}.xlsx` : `Caja_SUMAQ_${desde}_a_${hasta}.xlsx`;
-  XLSX.writeFile(wb, nombre);
+  const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  void descargarArchivo(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nombre);
 };

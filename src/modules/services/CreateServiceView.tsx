@@ -29,6 +29,7 @@ import {
   corteAsignacionYaPaso, 
   formatMontoSoles 
 } from '../../utils/businessRules';
+import { puntosDeSubcategoria } from '../../utils/puntos';
 
 interface CreateServiceViewProps {
   onSuccess: (savedService: any, compartirDirecto: boolean) => void;
@@ -74,7 +75,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
       categoria_nombre: primerCat?.nombre || "General",
       tipo_medida: primerSub.tipo_medida,
       valor_editable: 1,
-      precio: primerSub.precio_sugerido
+      precio: primerSub.precio_sugerido,
+      puntos: puntosDeSubcategoria(primerSub)
     }
   ]);
   const [descuento, setDescuento] = useState<string>('0');
@@ -144,7 +146,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         subcategoria_nombre: defaultSub.nombre,
         tipo_medida: defaultSub.tipo_medida,
         valor_editable: 1,
-        precio: defaultSub.precio_sugerido
+        precio: defaultSub.precio_sugerido,
+        puntos: puntosDeSubcategoria(defaultSub as any)
       }
     ]);
   };
@@ -544,7 +547,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                         categoria_id: foundCat?.id,
                         categoria_nombre: foundCat?.nombre,
                         tipo_medida: foundSub.tipo_medida,
-                        precio: foundSub.precio_sugerido
+                        precio: foundSub.precio_sugerido,
+                        puntos: puntosDeSubcategoria(foundSub)
                       });
                     }
                   }}

@@ -10,10 +10,13 @@ import {
   fechaLocalHoy, horaLocalAhora, nuevoIdMovimiento,
   getMovimientosCacheados, fetchMovimientos, guardarMovimiento, eliminarMovimiento,
   calcularTotales, formatearMovimiento, generarReporteCajaTexto,
-  procesarFoto, urlFotoMovimiento, suscribirCaja
+  procesarFoto, urlFotoMovimiento, suscribirCaja,
+  CATEGORIAS_EXCEL, CategoriaExcel, leerMetaConcepto, limpiarConcepto, armarConcepto
 } from '../../integrations/supabase-main/caja';
 import { getOperariosCacheados, fetchOperariosActivos } from '../../integrations/supabase-operators/operators';
 import { exportarCajaExcel } from './CajaExcel';
+import { descargarReporteSemanal, lunesDeSemana } from './ReporteSemanal';
+import type { FiltroEstados } from './reporteSemanalCore';
 import { useEsEscritorio } from '../../utils/useMediaQuery';
 
 interface CajaViewProps {
@@ -24,8 +27,17 @@ interface CajaViewProps {
 // Atajos iguales al reporte de caja de SPLASH
 const CONCEPTOS: Record<TipoMovimiento, string[]> = {
   ENTRADA: ['primer servicio', 'segundo servicio', 'tercer servicio', 'cuarto servicio', 'lavado completo', 'servicio extra'],
-  SALIDA: ['servicio 1', 'servicio 2', 'servicio 3', 'Sueldo', 'Adelanto', 'Insumos', 'Taxi', 'Almuerzo']
+  SALIDA: ['servicio 1', 'servicio 2', 'servicio 3', 'Sueldo', 'Adelanto', 'Insumos', 'Taxi', 'Descuento', 'Tardanza', 'Almuerzo']
 };
+// Al tocar estos atajos de detalle, la casilla del Excel semanal se marca sola
+const CATEGORIA_DE_ATAJO: Record<string, CategoriaExcel> = {
+  Adelanto: 'ADELANTO',
+  Insumos: 'INSUMOS',
+  Taxi: 'TAXIS',
+  Descuento: 'DESCUENTO',
+  Tardanza: 'DESCUENTO'
+};
+const MOTIVOS_DESCUENTO = ['Tardanza', 'Falta', 'Daño', 'Mala atención', 'Uniforme'];
 const MONTOS = [20, 30, 50, 80, 100, 120, 150, 200];
 const METODOS = ['Efectivo', 'Yape / Plin', 'Transferencia', 'Tarjeta'];
 
@@ -44,6 +56,10 @@ const finDeMes = (iso: string) => {
 const nombresOperarios = (ops: { nombres?: string; nombre_completo?: string }[]): string[] =>
   [...new Set(ops.map(o => (o.nombres || o.nombre_completo || '').trim()).filter(Boolean))];
 const soles = (n: number) => `S/ ${n.toFixed(2)}`;
+const casillaExcel = (m: MovimientoCaja) => {
+  const { categoria, nro } = leerMetaConcepto(m.concepto);
+  return categoria ? `${categoria}${nro ? ' ' + nro + '°' : ''}` : '';
+};
 
 // Miniatura que resuelve la foto (Supabase o copia local)
 const FotoMovimiento: React.FC<{ mov: MovimientoCaja; className: string; onClick?: () => void }> = ({ mov, className, onClick }) => {
@@ -76,6 +92,12 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
   const [monto, setMonto] = useState('');
   const [operario, setOperario] = useState('');
   const [concepto, setConcepto] = useState('');
+  const [categoria, setCategoria] = useState<CategoriaExcel | ''>('');
+  const [nroServicio, setNroServicio] = useState(1);
+  const [generandoSemanal, setGenerandoSemanal] = useState(false);
+  const [semanalAbierto, setSemanalAbierto] = useState(false);
+  const [semFecha, setSemFecha] = useState(fechaLocalHoy());
+  const [semEstados, setSemEstados] = useState<FiltroEstados>({ pendientes: true, terminados: true, rectificaciones: true });
   const [metodo, setMetodo] = useState('Efectivo');
   const [fotoOriginal, setFotoOriginal] = useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = useState('');
@@ -203,10 +225,26 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
     setModalAbierto(true);
   };
 
+  const semanal = async () => {
+    setGenerandoSemanal(true);
+    try {
+      const r = await descargarReporteSemanal(semFecha, semEstados);
+      setSemanalAbierto(false);
+      onNotify(r.avisos.length ? `📊 Excel semanal listo (${r.operarios} operarios). ${r.avisos[0]}` : `📊 Excel semanal listo (${r.operarios} operarios)`);
+    } catch (e) {
+      console.error(e);
+      onNotify('No se pudo generar el Excel semanal');
+    } finally {
+      setGenerandoSemanal(false);
+    }
+  };
+
   const limpiarFormulario = () => {
     setMonto('');
     setOperario('');
     setConcepto('');
+    setCategoria('');
+    setNroServicio(1);
     setMetodo('Efectivo');
     setFotoOriginal(null);
   };
@@ -217,7 +255,10 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
       montoRef.current?.focus();
       return onNotify('Ingresa un monto válido');
     }
-    if (!concepto.trim()) return onNotify('Ingresa el detalle o concepto');
+    const cat = tipo === 'SALIDA' && categoria ? CATEGORIAS_EXCEL.find(c => c.id === categoria) : undefined;
+    if (cat && !operario.trim()) return onNotify('Elige el operario para ubicar el gasto en el Excel semanal');
+    const textoConcepto = concepto.trim() || (cat ? `${cat.label}${cat.porServicio ? ` ${nroServicio}° servicio` : ''}` : '');
+    if (!textoConcepto) return onNotify('Ingresa el detalle o concepto');
 
     setEnviando(true);
     try {
@@ -229,7 +270,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
         tipo,
         monto: Math.round(valor * 100) / 100,
         operario: operario.trim(),
-        concepto: concepto.trim(),
+        concepto: armarConcepto(textoConcepto, cat?.id, cat?.porServicio ? nroServicio : undefined),
         metodo_pago: metodo,
         foto_url: '',
         tiene_foto: false,
@@ -271,7 +312,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
   };
 
   const borrar = async (m: MovimientoCaja) => {
-    if (!confirm(`¿Eliminar ${m.tipo.toLowerCase()} de ${soles(m.monto)} (${m.concepto})?`)) return;
+    if (!confirm(`¿Eliminar ${m.tipo.toLowerCase()} de ${soles(m.monto)} (${limpiarConcepto(m.concepto)})?`)) return;
     await eliminarMovimiento(m);
     setMovimientos(getMovimientosCacheados(fecha));
     setVisor(null);
@@ -473,12 +514,50 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
           )}
         </div>
 
+        {tipo === 'SALIDA' && (
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[#F0F4F8]">Casilla del Excel semanal <span className="text-[#8A9BB0] font-medium">(opcional)</span></label>
+            <div className="flex flex-wrap gap-1.5">
+              {CATEGORIAS_EXCEL.map(c => (
+                <button key={c.id} type="button" onClick={() => setCategoria(categoria === c.id ? '' : c.id)} className={pillCls(categoria === c.id)}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            {categoria && CATEGORIAS_EXCEL.find(c => c.id === categoria)?.porServicio && (
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-[#8A9BB0]">N° de servicio del día</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 2, 3, 4, 5, 6].map(n => (
+                    <button key={n} type="button" onClick={() => setNroServicio(n)} className={pillCls(nroServicio === n)}>
+                      {n}°
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {categoria === 'DESCUENTO' && (
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-[#8A9BB0]">Motivo del descuento</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {MOTIVOS_DESCUENTO.map(mo => (
+                    <button key={mo} type="button" onClick={() => setConcepto(`Descuento por ${mo.toLowerCase()}`)} className={pillCls(concepto === `Descuento por ${mo.toLowerCase()}`)}>
+                      {mo}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {categoria && <p className="text-[11px] text-[#5A6D82]">Se anotará en el Excel del operario elegido, en el día {fechaCorta(fecha)}.</p>}
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <label className="text-xs font-bold text-[#F0F4F8]">Detalle / Servicio / Concepto</label>
           <input type="text" value={concepto} onChange={e => setConcepto(e.target.value)} placeholder="Ej. primer servicio, sueldo, insumos…" className={inputCls} />
           <div className="flex flex-wrap gap-1.5">
             {CONCEPTOS[tipo].map(c => (
-              <button key={c} type="button" onClick={() => setConcepto(c)} className={`${pillCls(concepto === c)} ${concepto === c ? '' : 'border-dashed'}`}>
+              <button key={c} type="button" onClick={() => { setConcepto(c); if (tipo === 'SALIDA' && CATEGORIA_DE_ATAJO[c]) setCategoria(CATEGORIA_DE_ATAJO[c]); }} className={`${pillCls(concepto === c)} ${concepto === c ? '' : 'border-dashed'}`}>
                 {c}
               </button>
             ))}
@@ -527,6 +606,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
             </span>
           )}
         </div>
+        <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -537,6 +617,18 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
         >
           <FileSpreadsheet className="w-4 h-4" /> Excel
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSemFecha(fecha);
+            setSemanalAbierto(true);
+          }}
+          title="Excel semanal por operario (formato REPORTES SEMANALES)"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#00CED1]/15 hover:bg-[#00CED1]/25 border border-[#00CED1]/40 text-[#00CED1] text-xs font-bold transition cursor-pointer disabled:opacity-50"
+        >
+          <FileSpreadsheet className="w-4 h-4" /> Semanal
+        </button>
+        </div>
       </div>
 
       {/* Fecha */}
@@ -636,7 +728,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
                         {entrada ? '+' : '−'} {soles(m.monto)}
                       </td>
                       <td className="px-3 py-2 font-bold text-[#F0F4F8]">{m.operario || '—'}</td>
-                      <td className="px-3 py-2 text-[#F0F4F8]">{m.concepto}</td>
+                      <td className="px-3 py-2 text-[#F0F4F8]">{limpiarConcepto(m.concepto)}{casillaExcel(m) && <span className="ml-2 text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">{casillaExcel(m)}</span>}</td>
                       <td className="px-3 py-2 text-[#8A9BB0]">{m.metodo_pago}</td>
                       <td className="px-3 py-2 text-[#8A9BB0]">{m.registrado_por}</td>
                       <td className="px-3 py-2">
@@ -675,7 +767,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
                     <span className={`text-sm font-black ${entrada ? 'text-emerald-400' : 'text-rose-400'}`}>{soles(m.monto)}</span>
                     {m.operario && <span className="text-xs font-bold text-[#F0F4F8] truncate">{m.operario}</span>}
                   </div>
-                  <p className="text-[11px] text-[#8A9BB0] truncate">{m.concepto} • {m.metodo_pago}</p>
+                  <p className="text-[11px] text-[#8A9BB0] truncate">{limpiarConcepto(m.concepto)}{casillaExcel(m) ? ` • ${casillaExcel(m)}` : ''} • {m.metodo_pago}</p>
                   <p className="text-[10px] text-[#5A6D82] flex items-center gap-1">
                     {m.hora} • {m.registrado_por}
                     {m.sincronizado === false ? (
@@ -736,6 +828,53 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
           <button type="button" onClick={() => setVisor(null)} className="px-4 py-2 rounded-xl bg-[#1E2530] text-white text-xs font-bold cursor-pointer">
             Cerrar
           </button>
+        </div>
+      )}
+
+      {/* ---------------- Excel semanal por operario ---------------- */}
+      {semanalAbierto && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center" onClick={() => !generandoSemanal && setSemanalAbierto(false)}>
+          <div className="w-full max-w-md bg-[#111418] border border-[#252D38] rounded-t-3xl sm:rounded-3xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-[#F0F4F8] flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-[#00CED1]" /> Excel semanal por operario
+              </h3>
+              <button type="button" onClick={() => setSemanalAbierto(false)} className="p-1.5 rounded-lg text-[#8A9BB0] cursor-pointer" aria-label="Cerrar">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <label className="space-y-1 block">
+              <span className="text-[11px] font-bold text-[#8A9BB0]">Semana que contiene el día</span>
+              <input type="date" value={semFecha} onChange={e => e.target.value && setSemFecha(e.target.value)} className={inputCls} />
+              <span className="text-[11px] text-[#5A6D82]">Del lunes {fechaCorta(lunesDeSemana(semFecha))} al domingo {fechaCorta(sumarDias(lunesDeSemana(semFecha), 6))}</span>
+            </label>
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-bold text-[#8A9BB0]">Agendas que entran al reporte</span>
+              {([
+                ['pendientes', 'Pendientes', 'Aún no atendidas o en camino'],
+                ['terminados', 'Terminadas', 'Ya atendidas'],
+                ['rectificaciones', 'Rectificaciones', 'Servicios repetidos por reclamo (se marcan "RECT.")']
+              ] as [keyof FiltroEstados, string, string][]).map(([k, titulo, sub]) => (
+                <label key={k} className="flex items-center gap-3 bg-[#13171C] border border-[#252D38] rounded-xl px-3 py-2 cursor-pointer">
+                  <input type="checkbox" checked={semEstados[k]} onChange={e => setSemEstados({ ...semEstados, [k]: e.target.checked })} className="w-4 h-4 accent-[#00CED1]" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-[#F0F4F8]">{titulo}</span>
+                    <span className="block text-[10px] text-[#8A9BB0]">{sub}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="text-[11px] text-[#5A6D82]">Los gastos de Caja con casilla (taxis, insumos, descuentos…) entran siempre. Los puntos de cada servicio se editan en Servicios.</p>
+            <button
+              type="button"
+              disabled={generandoSemanal || !(semEstados.pendientes || semEstados.terminados || semEstados.rectificaciones)}
+              onClick={semanal}
+              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-black disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+            >
+              {generandoSemanal && <Loader2 className="w-4 h-4 animate-spin" />}
+              {generandoSemanal ? 'Preparando…' : 'Descargar Excel semanal'}
+            </button>
+          </div>
         </div>
       )}
 

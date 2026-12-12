@@ -5,6 +5,8 @@ import {
 import { getMainSupabase, isMainSupabaseConfigured } from './client';
 import { fetchOperarios, getOperariosCacheados } from '../supabase-operators/operators';
 import { normalizarTurno } from '../../utils/businessRules';
+import { PAGO_POR_PUNTO_DEFAULT } from '../../utils/puntos';
+import { publicarConfig } from './config';
 
 // =========================================================================
 // DATOS DE CATÁLOGO Y CONFIGURACIÓN REAL DE SUMAQ
@@ -122,9 +124,10 @@ export const getCatalogoPersonalizado = (): CategoriaCatalogo[] => {
 
 export const saveCatalogoPersonalizado = (catalogo: CategoriaCatalogo[]) => {
   localStorage.setItem('sumaq_catalogo_servicios', JSON.stringify(catalogo));
+  publicarConfig('catalogo_servicios', catalogo);
 };
 
-export const addServicioToCatalog = (categoriaNombre: string, subcategoriaNombre: string, precio: number) => {
+export const addServicioToCatalog = (categoriaNombre: string, subcategoriaNombre: string, precio: number, puntos?: number) => {
   const cats = getCatalogoPersonalizado();
   let cat = cats.find(c => c.nombre.toLowerCase().trim() === categoriaNombre.toLowerCase().trim());
   if (!cat) {
@@ -142,7 +145,8 @@ export const addServicioToCatalog = (categoriaNombre: string, subcategoriaNombre
     categoria_id: cat.id,
     nombre: subcategoriaNombre.trim(),
     tipo_medida: 'unidad',
-    precio_sugerido: Number(precio) || 0
+    precio_sugerido: Number(precio) || 0,
+    ...(typeof puntos === 'number' ? { puntos } : {})
   });
   saveCatalogoPersonalizado(cats);
   return cats;
@@ -161,7 +165,8 @@ export const updateServicioInCatalog = (
   subcategoriaId: string, 
   nuevoNombre: string, 
   nuevoPrecio: number, 
-  nuevaCategoria?: string
+  nuevaCategoria?: string,
+  nuevosPuntos?: number
 ): CategoriaCatalogo[] => {
   const cats = getCatalogoPersonalizado();
   for (const cat of cats) {
@@ -170,6 +175,7 @@ export const updateServicioInCatalog = (
       const sub = { ...cat.subcategorias[idx] };
       sub.nombre = nuevoNombre.trim();
       sub.precio_sugerido = Number(nuevoPrecio) || 0;
+      if (typeof nuevosPuntos === 'number' && nuevosPuntos >= 0) sub.puntos = nuevosPuntos;
 
       if (nuevaCategoria && nuevaCategoria.trim() !== cat.nombre.trim()) {
         cat.subcategorias.splice(idx, 1);
@@ -193,6 +199,17 @@ export const updateServicioInCatalog = (
   }
   saveCatalogoPersonalizado(cats);
   return cats;
+};
+
+// Pago por punto (sueldo del operario = puntos × este valor). Se guarda en el dispositivo.
+export const getPagoPorPunto = (): number => {
+  const v = Number(localStorage.getItem('sumaq_pago_punto'));
+  return v > 0 ? v : PAGO_POR_PUNTO_DEFAULT;
+};
+export const setPagoPorPunto = (v: number) => {
+  const valor = v > 0 ? v : PAGO_POR_PUNTO_DEFAULT;
+  localStorage.setItem('sumaq_pago_punto', JSON.stringify(valor));
+  publicarConfig('pago_por_punto', valor);
 };
 
 // =========================================================================
