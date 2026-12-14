@@ -2,16 +2,17 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Calendar, Clock, User, Phone, MapPin, 
   Sparkles, DollarSign, Send, Save, ArrowLeft, 
-  Plus, Trash2, Check, AlertCircle, Users, Truck, Info, ClipboardPaste, ExternalLink 
+  Plus, Trash2, Check, AlertCircle, Users, Truck, Info, ClipboardPaste, ExternalLink, Navigation 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { 
   TurnoHorario, MetodoPago, ItemServicio, 
-  Empresa, CanalOrigen, CategoriaCatalogo, Operario, Vehiculo 
+  Empresa, CanalOrigen, CategoriaCatalogo, Operario, Vehiculo, ServicioAgenda 
 } from '../../types';
 import { 
   saveServicioAgenda, 
   buscarClientePorTelefono,
+  fetchServiciosPorFecha,
   EMPRESAS_DEFAULT, 
   CANALES_DEFAULT, 
   CATALOGO_DEFAULT,
@@ -30,6 +31,7 @@ import {
   formatMontoSoles 
 } from '../../utils/businessRules';
 import { puntosDeSubcategoria } from '../../utils/puntos';
+import { sugerirOperarios } from '../../utils/sugerenciaOperarios';
 
 interface CreateServiceViewProps {
   onSuccess: (savedService: any, compartirDirecto: boolean) => void;
@@ -156,6 +158,14 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   useEffect(() => {
     fetchOperariosActivos().then(setOperariosDisponibles);
   }, []);
+
+  // Servicios ya agendados ese día: sirven para sugerir al operario que le queda más cerca
+  const [serviciosDelDia, setServiciosDelDia] = useState<ServicioAgenda[]>([]);
+  useEffect(() => {
+    let vigente = true;
+    fetchServiciosPorFecha(fecha).then(l => { if (vigente) setServiciosDelDia(l); }).catch(() => {});
+    return () => { vigente = false; };
+  }, [fecha]);
 
   // Actualizar hora estimada por defecto al cambiar de turno (no al abrir: así se respeta la hora pegada)
   const primerTurno = useRef(true);
@@ -308,6 +318,14 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
       setGuardando(false);
     }
   };
+
+  // Sugerencia por cercanía: a quién le alarga menos el recorrido del día
+  const sugerencias = useMemo(
+    () => sugerirOperarios({ fecha, horario, hora_estimada: horaEstimada, distrito, link_maps: linkMaps }, serviciosDelDia, operariosDisponibles),
+    [fecha, horario, horaEstimada, distrito, linkMaps, serviciosDelDia, operariosDisponibles]
+  );
+  const sugeridos = sugerencias.filter(x => !x.ocupado && x.kmExtra !== null).slice(0, 3);
+  const ocupadosEnTurno = new Set(sugerencias.filter(x => x.ocupado).map(x => x.operario.id));
 
   return (
     <div className="pb-36 max-w-2xl mx-auto">
@@ -800,6 +818,46 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
             <span className="text-[10px] text-[#8A9BB0]">2do Supabase</span>
           </div>
 
+          {sugeridos.length > 0 && (
+            <div className="rounded-xl bg-[#00CED1]/5 border border-[#00CED1]/30 p-2.5 space-y-1.5">
+              <p className="text-[10px] font-black uppercase tracking-wider text-[#00CED1] flex items-center gap-1">
+                <Navigation className="w-3 h-3" /> Sugerencia por cercanía
+              </p>
+              {sugeridos.map((sg, i) => {
+                const elegido = operariosSeleccionados.includes(sg.operario.id);
+                return (
+                  <button
+                    key={sg.operario.id}
+                    type="button"
+                    onClick={() => toggleOperario(sg.operario.id)}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg border flex items-center gap-2 cursor-pointer active:scale-[0.99] ${
+                      elegido ? 'bg-[#00CED1]/15 border-[#00CED1]' : 'bg-[#111418] border-[#252D38]'
+                    }`}
+                  >
+                    <span className="text-[11px] font-black text-[#00CED1] w-4">{i + 1}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs font-black text-[#F0F4F8] truncate">
+                        {sg.operario.nombres || sg.operario.nombre_completo}
+                        <span className="ml-1.5 text-[10px] font-bold text-[#8A9BB0]">
+                          {sg.serviciosDelDia} servicio{sg.serviciosDelDia === 1 ? '' : 's'} ese día
+                        </span>
+                      </span>
+                      <span className="block text-[10px] text-[#8A9BB0]">{sg.motivo}</span>
+                      {sg.justo && <span className="block text-[10px] font-bold text-amber-400">⚠️ Va justo de tiempo entre turnos</span>}
+                    </span>
+                    <span className="text-[11px] font-black text-emerald-400 whitespace-nowrap">
+                      +{Math.round(sg.kmExtra ?? 0)} km
+                    </span>
+                    {elegido && <Check className="w-4 h-4 text-[#00CED1] shrink-0" />}
+                  </button>
+                );
+              })}
+              <p className="text-[10px] text-[#4A5A70]">
+                Km extra que le suma a su recorrido del día (aprox., por distrito o por el link de Maps).
+              </p>
+            </div>
+          )}
+
           <p className="text-[11px] text-[#8A9BB0]">
             Toca a los colaboradores que asistirán:
           </p>
@@ -826,6 +884,9 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                   <span className={`text-[10px] ${selected ? 'text-slate-800' : 'text-[#4A5A70]'}`}>
                     ({op.rol || 'Operario'})
                   </span>
+                  {ocupadosEnTurno.has(op.id) && (
+                    <span className={`text-[10px] font-black ${selected ? 'text-red-900' : 'text-amber-400'}`}>· ocupado en ese turno</span>
+                  )}
                 </button>
               );
             })}
