@@ -41,6 +41,7 @@ export const formatearPrecioLimpio = (monto: number): string => {
  * Nombre 📛: Alexandra Roulet Origgi
  * (Sin teléfono: el operario no ve el número del cliente; la gestión habla con el cliente)
  * Dirección 🧭: Clemente X 110 dpto.502 (Magdalena del Mar) 
+ * Ref: Frente al parque (solo si hay referencia)
  * (Solo se incluye link si fue agendado explícitamente)
  * Servicio 🧽: 6 sillas + 6 sillas + butaca 
  * Precio 🏷️: S/140
@@ -55,9 +56,6 @@ const armarMensajeAgenda = (svc: ServicioAgenda, destino: 'operario' | 'cliente'
   let direccionCompleta = svc.direccion;
   if (svc.distrito && !svc.direccion.toLowerCase().includes(svc.distrito.toLowerCase())) {
     direccionCompleta = `${svc.direccion} (${svc.distrito})`;
-  }
-  if (svc.referencia && svc.referencia.trim()) {
-    direccionCompleta += ` (Ref: ${svc.referencia.trim()})`;
   }
 
   // Servicio detalle: si tiene items los une con " + "
@@ -104,6 +102,10 @@ const armarMensajeAgenda = (svc: ServicioAgenda, destino: 'operario' | 'cliente'
     lineas.push(`Teléfono📱: ${telefonoTexto}`);
   }
   lineas.push(`Dirección 🧭: ${direccionCompleta}`);
+  // La referencia va en su propia línea, debajo de la dirección y antes del link
+  if (svc.referencia && svc.referencia.trim()) {
+    lineas.push(`Ref: ${svc.referencia.trim()}`);
+  }
 
   // REQUISITO: Que NO se genere un link de dirección si no hay uno agendado
   if (svc.link_maps && svc.link_maps.trim().startsWith('http')) {

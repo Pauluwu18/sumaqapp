@@ -149,3 +149,12 @@ export const interpretarAgendaRapida = (texto: string): BorradorAgenda => {
   b.distrito = detectarDistrito(b.direccion || texto);
   return b;
 };
+
+/** Saca el enlace de un texto compartido (ej. "Ubicación: https://maps.app.goo.gl/..."); si no hay enlace, devuelve el texto tal cual. */
+export const extraerLinkMaps = (texto: string): string => {
+  const url = texto.match(/https?:\/\/[^\s]+/i);
+  return url ? url[0].replace(/[).,;]+$/, '') : texto.trim();
+};
+
+export const esLinkMaps = (v: string): boolean =>
+  /^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(v.trim());

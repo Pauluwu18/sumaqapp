@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Calendar, Clock, User, Phone, MapPin, 
   Sparkles, DollarSign, Send, Save, ArrowLeft, 
-  Plus, Trash2, Check, AlertCircle, Users, Truck, Info 
+  Plus, Trash2, Check, AlertCircle, Users, Truck, Info, ClipboardPaste, ExternalLink 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { 
@@ -21,7 +21,7 @@ import {
   DISTRITOS_LIMA 
 } from '../../integrations/supabase-main/services';
 import { fetchOperariosActivos } from '../../integrations/supabase-operators/operators';
-import type { BorradorAgenda } from '../../utils/agendaRapida';
+import { extraerLinkMaps, esLinkMaps, type BorradorAgenda } from '../../utils/agendaRapida';
 import { 
   getTodayKey, 
   getMananaKey, 
@@ -99,11 +99,11 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const [guardando, setGuardando] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
-  // Agenda rápida: los datos del cliente ya vienen puestos, así que se lleva la vista a elegir el servicio
-  const seccionServiciosRef = useRef<HTMLDivElement>(null);
+  // Agenda rápida: los datos del cliente ya vienen puestos, así que se lleva la vista al link de Maps y al servicio
+  const seccionRapidaRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!borrador) return;
-    const t = setTimeout(() => seccionServiciosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+    const t = setTimeout(() => seccionRapidaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
     return () => clearTimeout(t);
   }, [borrador]);
 
@@ -299,7 +299,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
             <span>
               <b>Datos del cliente cargados:</b> {borrador.nombre} · {borrador.telefono}
               {borrador.distrito ? ` · ${borrador.distrito}` : ' · revisa el distrito'}.
-              {' '}Elige el servicio, revisa fecha y turno, y guarda.
+              {' '}Enlaza la ubicación de Google Maps, elige el servicio, revisa fecha y turno, y guarda.
             </span>
           </div>
         )}
@@ -395,7 +395,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
             type="url"
             placeholder="Link de Google Maps / GPS (opcional, ej. https://maps.app.goo.gl/...)"
             value={linkMaps}
-            onChange={(e) => setLinkMaps(e.target.value)}
+            onChange={(e) => setLinkMaps(extraerLinkMaps(e.target.value))}
             className="w-full px-3 py-2 text-xs bg-[#111418] border border-[#252D38] rounded-xl text-[#F0F4F8] placeholder-[#4A5A70] focus:ring-1 focus:ring-[#00CED1] focus:outline-none"
           />
         </div>
@@ -503,8 +503,46 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           )}
         </div>
 
+        {/* Agenda rápida: enlazar la ubicación de Google Maps antes de elegir el servicio */}
+        {borrador && (
+          <div ref={seccionRapidaRef} className="scroll-mt-20 bg-[#181D22] p-4 rounded-2xl border border-[#00CED1]/40 space-y-2">
+            <label className="text-[11px] font-black uppercase tracking-wider text-[#00CED1] flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Ubicación en Google Maps</span>
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="url"
+                placeholder="Pega el link (https://maps.app.goo.gl/...)"
+                value={linkMaps}
+                onChange={(e) => setLinkMaps(extraerLinkMaps(e.target.value))}
+                className="flex-1 min-w-0 px-3 py-2.5 text-xs font-semibold bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] placeholder-[#4A5A70] focus:ring-1 focus:ring-[#00CED1] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  try { setLinkMaps(extraerLinkMaps(await navigator.clipboard.readText())); } catch { /* sin permiso: se pega a mano */ }
+                }}
+                className="px-3 rounded-xl bg-[#00CED1]/15 border border-[#00CED1]/40 text-[#00CED1] text-xs font-black flex items-center gap-1 cursor-pointer"
+              >
+                <ClipboardPaste className="w-4 h-4" /> Pegar
+              </button>
+            </div>
+            {linkMaps && (
+              esLinkMaps(linkMaps) ? (
+                <a href={linkMaps} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-emerald-400 flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" /> Link enlazado · abrir para comprobar <ExternalLink className="w-3 h-3" />
+                </a>
+              ) : (
+                <p className="text-[11px] font-bold text-amber-400">Esto no parece un link de Google Maps.</p>
+              )
+            )}
+            <p className="text-[10px] text-[#8A9BB0]">Opcional. Se enviará debajo de la dirección.</p>
+          </div>
+        )}
+
         {/* 4. SECCIÓN SERVICIOS E ÍTEMS MULTI-ITEM */}
-        <div ref={seccionServiciosRef} className="scroll-mt-20 bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-3.5">
+        <div className="bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-3.5">
           <div className="flex items-center justify-between">
             <label className="text-[11px] font-black uppercase tracking-wider text-[#00CED1] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />
