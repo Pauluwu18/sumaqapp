@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { X, Zap, ClipboardPaste, Copy, Check, ArrowRight, Send } from 'lucide-react';
 import { MetodoPago } from '../../types';
 import { DISTRITOS_LIMA } from '../../integrations/supabase-main/services';
-import { BorradorAgenda, interpretarAgendaRapida, leerPlantillaRellenada, PLANTILLA_DATOS_CLIENTE } from '../../utils/agendaRapida';
+import { BorradorAgenda, interpretarAgendaRapida, leerPlantillaRellenada, PLANTILLA_DATOS_CLIENTE, PLANTILLA_AGENDA } from '../../utils/agendaRapida';
 
 interface Props {
   onClose: () => void;
@@ -20,7 +20,7 @@ const campo = 'w-full px-3 py-2 rounded-xl bg-[#111418] border border-[#2E3847] 
 export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => {
   const [texto, setTexto] = useState('');
   const [edicion, setEdicion] = useState<Partial<BorradorAgenda>>({});
-  const [copiado, setCopiado] = useState(false);
+  const [copiado, setCopiado] = useState<'' | 'agenda' | 'cliente'>('');
 
   const leido = useMemo(() => interpretarAgendaRapida(texto), [texto]);
   const b: BorradorAgenda = { ...leido, ...Object.fromEntries(Object.entries(edicion).filter(([, v]) => v !== undefined)) } as BorradorAgenda;
@@ -44,11 +44,11 @@ export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => 
       /* el navegador pidió permiso y se negó: se puede pegar a mano */
     }
   };
-  const copiarPlantilla = async () => {
+  const copiar = async (cual: 'agenda' | 'cliente') => {
     try {
-      await navigator.clipboard.writeText(PLANTILLA_DATOS_CLIENTE);
-      setCopiado(true);
-      setTimeout(() => setCopiado(false), 1800);
+      await navigator.clipboard.writeText(cual === 'agenda' ? PLANTILLA_AGENDA : PLANTILLA_DATOS_CLIENTE);
+      setCopiado(cual);
+      setTimeout(() => setCopiado(''), 1800);
     } catch {
       /* sin permiso */
     }
@@ -80,18 +80,22 @@ export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => 
                 if (leerPlantillaRellenada(t)) { e.preventDefault(); recibir(t); }
               }}
               autoFocus
-              rows={6}
-              placeholder={'👤 Nombre completo: …\n📞 Número de celular: …\n📍 Dirección exacta: …\n💰 Método de pago: …\n📌 Ubicación / referencia: …'}
+              rows={9}
+              placeholder={'Fecha 📆: Lunes 7 Diciembre\nHora de llegada⌚: 3:30pm aprox\nNombre 📛: …\nTeléfono📱: …\nDirección 🧭: … (Distrito)\nhttps://maps.app.goo.gl/…\nServicio 🧽: …\nPrecio 🏷️: S/…\nMétodo de pago 💰: …'}
               className={`${campo} font-mono !text-[11px] leading-relaxed resize-none`}
             />
           </div>
 
-          {/* Enviar o copiar la plantilla vacía */}
+          {/* Plantillas vacías */}
           <div className="rounded-2xl bg-[#13171C] border border-[#252D38] p-3 space-y-2">
-            <p className="text-[11px] text-[#8A9BB0]">¿Aún no tienes los datos? Envía la plantilla al cliente o cópiala para rellenarla tú:</p>
+            <p className="text-[11px] text-[#8A9BB0]">Plantilla de agenda para rellenarla tú (fecha, hora, cliente, servicio y precio):</p>
+            <button type="button" onClick={() => copiar('agenda')} className="w-full py-2 rounded-xl bg-[#00CED1]/15 border border-[#00CED1]/40 text-[#00CED1] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer">
+              {copiado === 'agenda' ? <><Check className="w-4 h-4 text-emerald-400" /> Copiada</> : <><Copy className="w-4 h-4" /> Copiar plantilla de agenda</>}
+            </button>
+            <p className="text-[11px] text-[#8A9BB0] pt-1">¿Aún no tienes los datos del cliente? Pídeselos:</p>
             <div className="flex gap-2">
-              <button type="button" onClick={copiarPlantilla} className="flex-1 py-2 rounded-xl bg-[#1E2530] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer">
-                {copiado ? <><Check className="w-4 h-4 text-emerald-400" /> Copiada</> : <><Copy className="w-4 h-4" /> Copiar plantilla</>}
+              <button type="button" onClick={() => copiar('cliente')} className="flex-1 py-2 rounded-xl bg-[#1E2530] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer">
+                {copiado === 'cliente' ? <><Check className="w-4 h-4 text-emerald-400" /> Copiada</> : <><Copy className="w-4 h-4" /> Copiar</>}
               </button>
               <button type="button" onClick={enviarWhatsApp} className="flex-1 py-2 rounded-xl bg-emerald-600 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"><Send className="w-4 h-4" /> WhatsApp</button>
             </div>

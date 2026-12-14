@@ -36,6 +36,17 @@ export const PLANTILLA_DATOS_CLIENTE = `Para terminar de agendar su servicio com
 
 Muchas gracias por su preferencia 😊🙌🏻`;
 
+/** Plantilla de agenda que rellena Ventas (mismo formato que la confirmación que recibe el cliente). */
+export const PLANTILLA_AGENDA = `Fecha 📆: 
+Hora de llegada⌚: 
+Nombre 📛: 
+Teléfono📱: 
+Dirección 🧭: 
+(link de Google Maps)
+Servicio 🧽: 
+Precio 🏷️: 
+Método de pago 💰: `;
+
 const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 type Clave = 'nombre' | 'telefono' | 'direccion' | 'metodoPago' | 'referencia' | 'fecha' | 'hora' | 'servicio' | 'precio' | 'observaciones';
@@ -173,8 +184,10 @@ export const leerPlantillaRellenada = (texto: string): BorradorAgenda | null => 
 
 const capitalizar = (v: string) => v.replace(/\b\w/g, c => c.toUpperCase()).replace(/\B\w+/g, w => w.toLowerCase());
 
-export const interpretarAgendaRapida = (texto: string): BorradorAgenda => {
+export const interpretarAgendaRapida = (textoPegado: string): BorradorAgenda => {
   const b: BorradorAgenda = { ...BORRADOR_VACIO };
+  // Si dejaron la línea de ejemplo de la plantilla sin reemplazar, no cuenta
+  const texto = textoPegado.replace(/\(link de google maps\)/gi, '');
   if (!texto.trim()) return b;
 
   const hallazgos: { clave: Clave; ini: number; fin: number }[] = [];
