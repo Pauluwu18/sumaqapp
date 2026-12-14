@@ -59,34 +59,58 @@ const normalizarMetodo = (v: string): MetodoPago | '' => {
   return '';
 };
 
+// Formas cortas o mal escritas con las que la gente nombra un distrito
+const ALIAS_DISTRITO: [string, string][] = [
+  ['el agustin', 'El Agustino'], ['agustino', 'El Agustino'],
+  ['surco', 'Santiago de Surco'], ['magdalena', 'Magdalena del Mar'],
+  ['sjm', 'San Juan de Miraflores'], ['ves', 'Villa El Salvador'], ['vmt', 'Villa María del Triunfo'],
+  ['jesus maria', 'Jesús María'], ['rimac', 'Rímac'], ['brena', 'Breña']
+];
+
+const escaparRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export const detectarDistrito = (texto: string): string => {
   const t = sinTildes(texto);
   const reales = DISTRITOS_LIMA.filter(d => d !== 'Otro');
-  // 1) Lo que esté entre paréntesis (ej. "... (Rimac)"): si no es un distrito conocido, no se adivina
-  const paren = [...t.matchAll(/\(([^)]+)\)/g)].map(m => m[1].trim());
-  if (paren.length) {
-    for (const p of paren) {
-      const d = reales.find(x => sinTildes(x) === p);
-      if (d) return d;
-    }
-    return '';
+  // 1) Lo que esté entre paréntesis (ej. "... (Rimac)") manda si es un distrito conocido.
+  //    Si no lo es (ej. "(condominio ...)"), se sigue buscando en el resto del texto.
+  for (const m of t.matchAll(/\(([^)]+)\)/g)) {
+    const p = m[1].trim();
+    const d = reales.find(x => sinTildes(x) === p);
+    if (d) return d;
   }
-  // 2) Sin paréntesis: el distrito suele ir al final, así que gana la mención más tardía
+  // 2) El distrito suele ir al final, así que gana la mención más tardía
   //    (evita confundir calles como "Calle Independencia" con el distrito)
+  const candidatos: [string, string][] = [
+    ...reales.map(d => [sinTildes(d), d] as [string, string]),
+    ...ALIAS_DISTRITO.filter(([, d]) => reales.includes(d))
+  ];
   let mejor = '';
   let mejorPos = -1;
-  for (const d of reales) {
-    const re = new RegExp(`(^|[^a-z])(${sinTildes(d).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![a-z])`, 'g');
+  let mejorLargo = 0;
+  for (const [buscar, d] of candidatos) {
+    const re = new RegExp(`(^|[^a-z])(${escaparRe(buscar)})(?![a-z])`, 'g');
     let m: RegExpExecArray | null;
     while ((m = re.exec(t))) {
       const pos = m.index + m[1].length;
-      if (pos > mejorPos || (pos === mejorPos && d.length > mejor.length)) {
+      if (pos > mejorPos || (pos === mejorPos && buscar.length > mejorLargo)) {
         mejor = d;
         mejorPos = pos;
+        mejorLargo = buscar.length;
       }
     }
   }
   return mejor;
+};
+
+/** Tiene lo mínimo para agendar: nombre, celular de 9 dígitos y dirección. */
+export const borradorCompleto = (b: BorradorAgenda): boolean =>
+  Boolean(b.nombre.trim() && /^9\d{8}$/.test(b.telefono) && b.direccion.trim());
+
+/** Lee el texto pegado y devuelve los datos solo si es la plantilla rellenada (con lo mínimo para agendar). */
+export const leerPlantillaRellenada = (texto: string): BorradorAgenda | null => {
+  const b = interpretarAgendaRapida(texto);
+  return borradorCompleto(b) ? b : null;
 };
 
 export const interpretarAgendaRapida = (texto: string): BorradorAgenda => {

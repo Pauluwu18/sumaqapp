@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Calendar, Clock, User, Phone, MapPin, 
   Sparkles, DollarSign, Send, Save, ArrowLeft, 
@@ -99,6 +99,14 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const [guardando, setGuardando] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
+  // Agenda rápida: los datos del cliente ya vienen puestos, así que se lleva la vista a elegir el servicio
+  const seccionServiciosRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!borrador) return;
+    const t = setTimeout(() => seccionServiciosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250);
+    return () => clearTimeout(t);
+  }, [borrador]);
+
   // Cargar operarios disponibles
   useEffect(() => {
     fetchOperariosActivos().then(setOperariosDisponibles);
@@ -121,7 +129,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         if (c) {
           setClienteEncontrado(true);
           if (!clienteNombre) setClienteNombre(c.nombre);
-          if (c.distrito) setDistrito(c.distrito);
+          if (c.distrito && !borrador?.distrito) setDistrito(c.distrito);
           if (c.direccion && !direccion) setDireccion(c.direccion);
         } else {
           setClienteEncontrado(false);
@@ -282,6 +290,17 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           <div className="p-3 bg-rose-950/80 border border-rose-800 text-rose-300 text-xs rounded-xl flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
             <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {borrador && (
+          <div className="p-3 bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs rounded-xl flex items-start gap-2">
+            <Check className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+            <span>
+              <b>Datos del cliente cargados:</b> {borrador.nombre} · {borrador.telefono}
+              {borrador.distrito ? ` · ${borrador.distrito}` : ' · revisa el distrito'}.
+              {' '}Elige el servicio, revisa fecha y turno, y guarda.
+            </span>
           </div>
         )}
 
@@ -485,7 +504,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         </div>
 
         {/* 4. SECCIÓN SERVICIOS E ÍTEMS MULTI-ITEM */}
-        <div className="bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-3.5">
+        <div ref={seccionServiciosRef} className="scroll-mt-20 bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-3.5">
           <div className="flex items-center justify-between">
             <label className="text-[11px] font-black uppercase tracking-wider text-[#00CED1] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />

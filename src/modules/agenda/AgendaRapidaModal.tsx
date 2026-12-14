@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { X, Zap, ClipboardPaste, Copy, Check, ArrowRight, Send } from 'lucide-react';
 import { MetodoPago } from '../../types';
 import { DISTRITOS_LIMA } from '../../integrations/supabase-main/services';
-import { BorradorAgenda, interpretarAgendaRapida, PLANTILLA_DATOS_CLIENTE } from '../../utils/agendaRapida';
+import { BorradorAgenda, interpretarAgendaRapida, leerPlantillaRellenada, PLANTILLA_DATOS_CLIENTE } from '../../utils/agendaRapida';
 
 interface Props {
   onClose: () => void;
@@ -12,7 +12,11 @@ interface Props {
 const METODOS: MetodoPago[] = ['Yape / Plin', 'Efectivo', 'Transferencia', 'Tarjeta'];
 const campo = 'w-full px-3 py-2 rounded-xl bg-[#111418] border border-[#2E3847] text-xs font-bold text-[#F0F4F8] placeholder-[#4A5A70] focus:outline-none focus:border-[#00CED1]';
 
-/** Agenda rápida: pega lo que rellenó el cliente y se pasa directo al formulario de agendar con los datos puestos. */
+/**
+ * Agenda rápida: pega la plantilla rellenada (por el cliente o por Ventas) y, si trae nombre,
+ * celular y dirección, se abre sola la ventana de agendar con los datos puestos.
+ * Si falta algo, se queda aquí para corregirlo a mano.
+ */
 export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => {
   const [texto, setTexto] = useState('');
   const [edicion, setEdicion] = useState<Partial<BorradorAgenda>>({});
@@ -25,10 +29,17 @@ export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => 
   const telOk = /^9\d{8}$/.test(b.telefono);
   const puede = hayTexto && b.nombre.trim() && telOk && b.direccion.trim();
 
+  // Si lo pegado ya es la plantilla rellenada, pasa directo a agendar
+  const recibir = (t: string) => {
+    setTexto(t);
+    setEdicion({});
+    const listo = leerPlantillaRellenada(t);
+    if (listo) onContinuar(listo);
+  };
+
   const pegar = async () => {
     try {
-      setTexto(await navigator.clipboard.readText());
-      setEdicion({});
+      recibir(await navigator.clipboard.readText());
     } catch {
       /* el navegador pidió permiso y se negó: se puede pegar a mano */
     }
@@ -55,9 +66,29 @@ export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => 
         </div>
 
         <div className="p-4 space-y-4">
-          {/* Paso 1: pedir los datos */}
+          {/* Pegar la plantilla rellenada */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] text-[#8A9BB0]">Pega aquí la plantilla rellenada:</p>
+              <button type="button" onClick={pegar} className="text-[11px] font-bold text-[#00CED1] flex items-center gap-1 cursor-pointer"><ClipboardPaste className="w-3.5 h-3.5" /> Pegar</button>
+            </div>
+            <textarea
+              value={texto}
+              onChange={e => { setTexto(e.target.value); setEdicion({}); }}
+              onPaste={e => {
+                const t = e.clipboardData.getData('text');
+                if (leerPlantillaRellenada(t)) { e.preventDefault(); recibir(t); }
+              }}
+              autoFocus
+              rows={6}
+              placeholder={'👤 Nombre completo: …\n📞 Número de celular: …\n📍 Dirección exacta: …\n💰 Método de pago: …\n📌 Ubicación / referencia: …'}
+              className={`${campo} font-mono !text-[11px] leading-relaxed resize-none`}
+            />
+          </div>
+
+          {/* Enviar o copiar la plantilla vacía */}
           <div className="rounded-2xl bg-[#13171C] border border-[#252D38] p-3 space-y-2">
-            <p className="text-[11px] text-[#8A9BB0]">1. Envía al cliente la plantilla para que la rellene:</p>
+            <p className="text-[11px] text-[#8A9BB0]">¿Aún no tienes los datos? Envía la plantilla al cliente o cópiala para rellenarla tú:</p>
             <div className="flex gap-2">
               <button type="button" onClick={copiarPlantilla} className="flex-1 py-2 rounded-xl bg-[#1E2530] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer">
                 {copiado ? <><Check className="w-4 h-4 text-emerald-400" /> Copiada</> : <><Copy className="w-4 h-4" /> Copiar plantilla</>}
@@ -66,25 +97,10 @@ export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => 
             </div>
           </div>
 
-          {/* Paso 2: pegar lo recibido */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-[11px] text-[#8A9BB0]">2. Pega aquí lo que respondió:</p>
-              <button type="button" onClick={pegar} className="text-[11px] font-bold text-[#00CED1] flex items-center gap-1 cursor-pointer"><ClipboardPaste className="w-3.5 h-3.5" /> Pegar</button>
-            </div>
-            <textarea
-              value={texto}
-              onChange={e => { setTexto(e.target.value); setEdicion({}); }}
-              rows={6}
-              placeholder={'👤 Nombre completo: …\n📞 Número de celular: …\n📍 Dirección exacta: …\n💰 Método de pago: …\n📌 Ubicación / referencia: …'}
-              className={`${campo} font-mono !text-[11px] leading-relaxed resize-none`}
-            />
-          </div>
-
-          {/* Paso 3: revisar */}
+          {/* Revisar si faltó algo */}
           {hayTexto && (
             <div className="rounded-2xl bg-[#13171C] border border-[#252D38] p-3 space-y-2.5">
-              <p className="text-[11px] text-[#8A9BB0]">3. Revisa lo que se entendió (puedes corregir):</p>
+              <p className="text-[11px] text-[#8A9BB0]">Falta algún dato o no se entendió bien. Corrígelo aquí:</p>
               <input className={`${campo} ${aviso(!!b.nombre.trim())}`} placeholder="Nombre completo" value={b.nombre} onChange={e => set('nombre', e.target.value)} />
               <input className={`${campo} ${aviso(telOk)}`} placeholder="Celular (9 dígitos)" inputMode="numeric" value={b.telefono} onChange={e => set('telefono', e.target.value.replace(/\D/g, '').slice(0, 9))} />
               <input className={`${campo} ${aviso(!!b.direccion.trim())}`} placeholder="Dirección exacta" value={b.direccion} onChange={e => set('direccion', e.target.value)} />
@@ -112,7 +128,7 @@ export const AgendaRapidaModal: React.FC<Props> = ({ onClose, onContinuar }) => 
           >
             Continuar a agendar <ArrowRight className="w-4 h-4" />
           </button>
-          <p className="text-[10px] text-[#8A9BB0] text-center -mt-2">Después eliges el servicio, la fecha y la hora, y guardas.</p>
+          <p className="text-[10px] text-[#8A9BB0] text-center -mt-2">Al pegar la plantilla completa se abre sola la ventana de agendar: eliges el servicio y guardas.</p>
         </div>
       </div>
     </div>
