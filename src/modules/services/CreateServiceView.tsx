@@ -21,7 +21,7 @@ import {
   DISTRITOS_LIMA 
 } from '../../integrations/supabase-main/services';
 import { fetchOperariosActivos } from '../../integrations/supabase-operators/operators';
-import { extraerLinkMaps, esLinkMaps, type BorradorAgenda } from '../../utils/agendaRapida';
+import { extraerLinkMaps, esLinkMaps, emparejarServicios, repartirPrecio, leerHora, type BorradorAgenda } from '../../utils/agendaRapida';
 import { 
   getTodayKey, 
   getMananaKey, 
@@ -47,14 +47,59 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const primerCat = catalogo[0] || CATALOGO_DEFAULT[0];
   const primerSub = primerCat?.subcategorias?.[0] || { id: "sub-custom", nombre: "Servicio", tipo_medida: "unidad", precio_sugerido: 100 };
 
+  // Agenda rápida con la plantilla de agenda armada: fecha, hora y servicios vienen en el texto pegado
+  const desdePlantilla = useMemo(() => {
+    if (!borrador) return null;
+    const franjas = HORAS_POR_TURNO['1er turno'];
+    let horarioLeido: TurnoHorario | null = null;
+    let horaLeida: string | null = null;
+    if (borrador.hora) {
+      const { hora, minutos } = leerHora(borrador.hora, franjas);
+      horaLeida = hora;
+      if (minutos !== null) {
+        // El turno cuya hora sugerida es la más tardía que no pasa de la hora pegada
+        for (const t of TURNOS) {
+          const ini = leerHora(HORAS_POR_TURNO[t][0], franjas).minutos;
+          if (ini !== null && ini <= minutos) horarioLeido = t;
+        }
+      }
+    }
+    let itemsLeidos: ItemServicio[] | null = null;
+    let dudosos: string[] = [];
+    let sinEncontrar: string[] = [];
+    if (borrador.servicio) {
+      const r = emparejarServicios(borrador.servicio, catalogo);
+      sinEncontrar = r.sinEncontrar;
+      dudosos = r.items.filter(i => i.dudoso).map(i => i.sub.nombre);
+      if (r.items.length) {
+        const sugeridos = r.items.map(i => (Number(i.sub.precio_sugerido) || 0) * i.cantidad);
+        // Si todo el servicio se encontró y viene el precio, se reparte para que el total sea el pegado
+        const precios = borrador.precio && !sinEncontrar.length ? repartirPrecio(sugeridos, borrador.precio) : sugeridos;
+        itemsLeidos = r.items.map((i, k) => ({
+          categoria_id: i.cat.id,
+          categoria_nombre: i.cat.nombre,
+          subcategoria_id: i.sub.id,
+          subcategoria_nombre: i.sub.nombre,
+          tipo_medida: i.sub.tipo_medida,
+          valor_editable: i.cantidad,
+          precio: precios[k],
+          puntos: puntosDeSubcategoria(i.sub)
+        }));
+      }
+    }
+    return { horario: horarioLeido, hora: horaLeida, items: itemsLeidos, dudosos, sinEncontrar };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 1. Programación
-  const [fecha, setFecha] = useState<string>(getTodayKey());
-  const [horario, setHorario] = useState<TurnoHorario>('1er turno');
-  const [horaEstimada, setHoraEstimada] = useState<string>('8:30am - 9:30am Aprox');
+  const [fecha, setFecha] = useState<string>(borrador?.fecha || getTodayKey());
+  const [horario, setHorario] = useState<TurnoHorario>(desdePlantilla?.horario || '1er turno');
+  const [horaEstimada, setHoraEstimada] = useState<string>(
+    () => desdePlantilla?.hora || HORAS_POR_TURNO[desdePlantilla?.horario || '1er turno'][0]
+  );
 
   // 2. Cliente
   const [telefono, setTelefono] = useState<string>(borrador?.telefono || '');
-  const [telefonoSecundario, setTelefonoSecundario] = useState<string>('');
+  const [telefonoSecundario, setTelefonoSecundario] = useState<string>(borrador?.telefonoSecundario || '');
   const [clienteNombre, setClienteNombre] = useState<string>(borrador?.nombre || '');
   const [clienteEncontrado, setClienteEncontrado] = useState<boolean>(false);
   const [empresaId] = useState<string>(EMPRESAS_DEFAULT[0].id);
@@ -67,7 +112,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const [linkMaps, setLinkMaps] = useState<string>(borrador?.linkMaps || '');
 
   // 4. Servicios e Ítems
-  const [items, setItems] = useState<ItemServicio[]>([
+  const [items, setItems] = useState<ItemServicio[]>(() => desdePlantilla?.items || [
     {
       subcategoria_nombre: primerSub.nombre,
       subcategoria_id: primerSub.id,
@@ -93,7 +138,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const [vehiculoId, setVehiculoId] = useState<string>('');
 
   // 7. Observaciones
-  const [comentarios, setComentarios] = useState<string>('');
+  const [comentarios, setComentarios] = useState<string>(borrador?.observaciones || '');
 
   // Estados de control
   const [guardando, setGuardando] = useState<boolean>(false);
@@ -112,8 +157,10 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
     fetchOperariosActivos().then(setOperariosDisponibles);
   }, []);
 
-  // Actualizar hora estimada por defecto al cambiar de turno
+  // Actualizar hora estimada por defecto al cambiar de turno (no al abrir: así se respeta la hora pegada)
+  const primerTurno = useRef(true);
   useEffect(() => {
+    if (primerTurno.current) { primerTurno.current = false; return; }
     const horas = HORAS_POR_TURNO[horario];
     if (horas && horas.length > 0) {
       setHoraEstimada(horas[0]);
@@ -294,13 +341,34 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         )}
 
         {borrador && (
-          <div className="p-3 bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs rounded-xl flex items-start gap-2">
-            <Check className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
-            <span>
-              <b>Datos del cliente cargados:</b> {borrador.nombre} · {borrador.telefono}
-              {borrador.distrito ? ` · ${borrador.distrito}` : ' · revisa el distrito'}.
-              {' '}Enlaza la ubicación de Google Maps, elige el servicio, revisa fecha y turno, y guarda.
-            </span>
+          <div className="p-3 bg-emerald-950/60 border border-emerald-800 text-emerald-200 text-xs rounded-xl space-y-1.5">
+            <div className="flex items-start gap-2">
+              <Check className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+              <span>
+                <b>Datos cargados:</b> {borrador.nombre}
+                {borrador.telefono ? ` · ${borrador.telefono}` : ''}
+                {borrador.distrito ? ` · ${borrador.distrito}` : ' · revisa el distrito'}
+                {desdePlantilla?.items ? ` · ${desdePlantilla.items.length} servicio(s)` : ''}
+                {borrador.precio ? ` · S/${borrador.precio}` : ''}.
+                {' '}{desdePlantilla?.items
+                  ? 'Revisa los servicios y guarda.'
+                  : 'Enlaza la ubicación de Google Maps, elige el servicio, revisa fecha y turno, y guarda.'}
+              </span>
+            </div>
+            {!borrador.telefono && (
+              <p className="font-bold text-amber-300">⚠️ La plantilla no trae celular: escríbelo en Datos del Cliente.</p>
+            )}
+            {borrador.fecha && borrador.fecha < getTodayKey() && (
+              <p className="font-bold text-amber-300">⚠️ La fecha pegada ya pasó ({borrador.fecha}). Revísala.</p>
+            )}
+            {desdePlantilla?.dudosos.map(d => (
+              <p key={d} className="font-bold text-amber-300">⚠️ Se eligió "{d}": confirma si es el correcto.</p>
+            ))}
+            {desdePlantilla && desdePlantilla.sinEncontrar.length > 0 && (
+              <p className="font-bold text-amber-300">
+                ⚠️ No está en el catálogo: {desdePlantilla.sinEncontrar.join(', ')}. Agrégalo a mano y revisa el precio.
+              </p>
+            )}
           </div>
         )}
 

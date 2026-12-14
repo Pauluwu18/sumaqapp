@@ -1,15 +1,26 @@
-import { MetodoPago } from '../types';
+import { MetodoPago, CategoriaCatalogo, SubcategoriaCatalogo } from '../types';
 import { DISTRITOS_LIMA } from '../integrations/supabase-main/services';
 
-/** Datos que se leen del mensaje que rellena el cliente (o el vendedor) para agendar rápido. */
+/**
+ * Datos que se leen del texto pegado para agendar rápido. Sirve para dos plantillas:
+ * - la de datos del cliente (Nombre completo, Número de celular, Dirección exacta…)
+ * - la de la agenda ya armada (Fecha 📆, Hora de llegada⌚, Nombre 📛, Dirección 🧭, Ref, Servicio 🧽, Precio 🏷️…)
+ */
 export interface BorradorAgenda {
   nombre: string;
   telefono: string;
+  telefonoSecundario?: string;
   direccion: string;
   distrito: string;
   metodoPago: MetodoPago | '';
   referencia: string;
   linkMaps: string;
+  /** Solo en la plantilla de agenda armada */
+  fecha?: string; // YYYY-MM-DD
+  hora?: string;
+  servicio?: string;
+  precio?: number;
+  observaciones?: string;
 }
 
 export const BORRADOR_VACIO: BorradorAgenda = { nombre: '', telefono: '', direccion: '', distrito: '', metodoPago: '', referencia: '', linkMaps: '' };
@@ -27,22 +38,69 @@ Muchas gracias por su preferencia 😊🙌🏻`;
 
 const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+type Clave = 'nombre' | 'telefono' | 'direccion' | 'metodoPago' | 'referencia' | 'fecha' | 'hora' | 'servicio' | 'precio' | 'observaciones';
+
+// Entre la etiqueta y los dos puntos puede haber espacios y emojis (ej. "Fecha 📆:", "Hora de llegada⌚:")
+const SEP = String.raw`[\s\p{Extended_Pictographic}\uFE0F\u200D]*[:：]`;
+const etiqueta = (patron: string) => new RegExp(String.raw`(?<![\p{L}])(?:${patron})${SEP}`, 'iu');
+
 // Cada campo se reconoce por su etiqueta; el valor llega hasta la siguiente etiqueta (puede ocupar varias líneas)
-const ETIQUETAS: { clave: keyof BorradorAgenda; re: RegExp }[] = [
-  { clave: 'nombre', re: /nombre(?:\s+completo)?\s*[:：]/i },
-  { clave: 'telefono', re: /(?:n[uú]mero(?:\s+de\s+(?:celular|tel[eé]fono|whats\s*app))?|celular|tel[eé]fono|cel\.?)\s*[:：]/i },
-  { clave: 'direccion', re: /direcci[oó]n(?:\s+exacta)?\s*[:：]/i },
-  { clave: 'metodoPago', re: /m[eé]todo\s+de\s+pago\s*[:：]/i },
-  { clave: 'referencia', re: /ubicaci[oó]n(?:\s+actual)?(?:\s*\/\s*referencia)?(?:\s*\(opcional\))?\s*[:：]|referencia(?:\s*\(opcional\))?\s*[:：]/i }
+const ETIQUETAS: { clave: Clave; re: RegExp }[] = [
+  { clave: 'nombre', re: etiqueta(String.raw`nombre(?:\s+completo)?`) },
+  { clave: 'telefono', re: etiqueta(String.raw`n[uú]mero(?:\s+de\s+(?:celular|tel[eé]fono|whats\s*app))?|celular|tel[eé]fono|cel\.?`) },
+  { clave: 'direccion', re: etiqueta(String.raw`direcci[oó]n(?:\s+exacta)?`) },
+  { clave: 'metodoPago', re: etiqueta(String.raw`m[eé]todo\s+de\s+pago`) },
+  { clave: 'referencia', re: etiqueta(String.raw`ubicaci[oó]n(?:\s+actual)?(?:\s*\/\s*referencia)?(?:\s*\(opcional\))?|referencia(?:\s*\(opcional\))?|ref\.?`) },
+  { clave: 'fecha', re: etiqueta('fecha') },
+  { clave: 'hora', re: etiqueta(String.raw`hora(?:\s+de\s+llegada)?`) },
+  { clave: 'servicio', re: etiqueta(String.raw`servicios?`) },
+  { clave: 'precio', re: etiqueta(String.raw`precio(?:\s+total)?|total`) },
+  { clave: 'observaciones', re: etiqueta(String.raw`observaci[oó]n(?:es)?`) }
 ];
 
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** "Miércoles 9 Diciembre" / "9 de diciembre" / "09/12" → YYYY-MM-DD (elige el año más cercano a hoy). */
+export const leerFecha = (v: string, hoy = new Date()): string => {
+  const t = sinTildes(v);
+  let dia = 0;
+  let mes = -1;
+  let anio = 0;
+  const conNombre = t.match(/(\d{1,2})\s*(?:de\s+)?([a-z]+)(?:\s+(?:de\s+|del\s+)?(\d{4}))?/);
+  if (conNombre) {
+    const idx = MESES.findIndex(m => conNombre[2].startsWith(m.slice(0, 3)) && m.startsWith(conNombre[2].slice(0, 3)));
+    if (idx >= 0) { dia = Number(conNombre[1]); mes = idx; anio = Number(conNombre[3] || 0); }
+  }
+  if (mes < 0) {
+    const num = t.match(/(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?/);
+    if (num) { dia = Number(num[1]); mes = Number(num[2]) - 1; anio = num[3] ? Number(num[3].length === 2 ? `20${num[3]}` : num[3]) : 0; }
+  }
+  if (mes < 0 || mes > 11 || dia < 1 || dia > 31) return '';
+  if (!anio) {
+    // El año que deja la fecha más cerca de hoy (ej. en diciembre, "3 enero" es del año siguiente)
+    const base = hoy.getFullYear();
+    anio = [base - 1, base, base + 1].reduce((mejor, a) =>
+      Math.abs(new Date(a, mes, dia).getTime() - hoy.getTime()) < Math.abs(new Date(mejor, mes, dia).getTime() - hoy.getTime()) ? a : mejor, base);
+  }
+  return `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+};
+
+// Quita paréntesis sueltos que quedan al cortar "Dirección (Ref: …)" en dos campos
+const equilibrarParentesis = (v: string): string => {
+  let t = v.replace(/^[)\s]+/, '').replace(/[(\s]+$/, '');
+  while ((t.match(/\)/g) || []).length > (t.match(/\(/g) || []).length && /\)\s*$/.test(t)) t = t.replace(/\)\s*$/, '').trim();
+  return t;
+};
+
 const limpiar = (v: string) =>
-  v
-    .replace(/muchas\s+gracias[\s\S]*$/i, '')
-    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
-    .replace(/\s*\n\s*/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  equilibrarParentesis(
+    v
+      .replace(/muchas\s+gracias[\s\S]*$/i, '')
+      .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
+      .replace(/\s*\n\s*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 
 const normalizarTelefono = (v: string): string => {
   const d = v.replace(/\D/g, '');
@@ -103,9 +161,9 @@ export const detectarDistrito = (texto: string): string => {
   return mejor;
 };
 
-/** Tiene lo mínimo para agendar: nombre, celular de 9 dígitos y dirección. */
+/** Tiene lo mínimo para agendar: nombre, dirección y celular de 9 dígitos (en la agenda armada el celular puede faltar: se pide en el formulario). */
 export const borradorCompleto = (b: BorradorAgenda): boolean =>
-  Boolean(b.nombre.trim() && /^9\d{8}$/.test(b.telefono) && b.direccion.trim());
+  Boolean(b.nombre.trim() && b.direccion.trim() && (/^9\d{8}$/.test(b.telefono) || (esAgendaArmada(b) && !b.telefono)));
 
 /** Lee el texto pegado y devuelve los datos solo si es la plantilla rellenada (con lo mínimo para agendar). */
 export const leerPlantillaRellenada = (texto: string): BorradorAgenda | null => {
@@ -113,11 +171,13 @@ export const leerPlantillaRellenada = (texto: string): BorradorAgenda | null => 
   return borradorCompleto(b) ? b : null;
 };
 
+const capitalizar = (v: string) => v.replace(/\b\w/g, c => c.toUpperCase()).replace(/\B\w+/g, w => w.toLowerCase());
+
 export const interpretarAgendaRapida = (texto: string): BorradorAgenda => {
   const b: BorradorAgenda = { ...BORRADOR_VACIO };
   if (!texto.trim()) return b;
 
-  const hallazgos: { clave: keyof BorradorAgenda; ini: number; fin: number }[] = [];
+  const hallazgos: { clave: Clave; ini: number; fin: number }[] = [];
   for (const e of ETIQUETAS) {
     const m = e.re.exec(texto);
     if (m) hallazgos.push({ clave: e.clave, ini: m.index, fin: m.index + m[0].length });
@@ -126,19 +186,40 @@ export const interpretarAgendaRapida = (texto: string): BorradorAgenda => {
   hallazgos.forEach((h, i) => {
     const bruto = texto.slice(h.fin, i + 1 < hallazgos.length ? hallazgos[i + 1].ini : texto.length);
     const valor = limpiar(bruto);
-    if (h.clave === 'telefono') b.telefono = normalizarTelefono(valor);
-    else if (h.clave === 'metodoPago') b.metodoPago = normalizarMetodo(valor);
-    else if (h.clave === 'referencia') b.referencia = valor;
-    else if (h.clave === 'nombre') b.nombre = valor.replace(/\b\w/g, c => c.toUpperCase()).replace(/\B\w+/g, w => w.toLowerCase());
-    else if (h.clave === 'direccion') b.direccion = valor;
+    switch (h.clave) {
+      case 'telefono': {
+        // "987654321 / 912345678": el segundo es el teléfono de contacto
+        const [uno, ...otros] = valor.split(/\s*(?:\/|\by\b|,|\|)\s*/i);
+        b.telefono = normalizarTelefono(uno);
+        const dos = otros.map(normalizarTelefono).find(x => /^9\d{8}$/.test(x));
+        if (dos) b.telefonoSecundario = dos;
+        break;
+      }
+      case 'metodoPago': b.metodoPago = normalizarMetodo(valor); break;
+      case 'referencia': b.referencia = valor; break;
+      case 'nombre': b.nombre = capitalizar(valor); break;
+      case 'direccion': b.direccion = valor; break;
+      case 'fecha': b.fecha = leerFecha(valor) || undefined; break;
+      case 'hora': if (valor) b.hora = valor; break;
+      case 'servicio': if (valor) b.servicio = valor; break;
+      case 'precio': {
+        // Si hay precio tachado (~S/335~ S/300) vale el último
+        const montos = [...valor.replace(/,/g, '').matchAll(/(\d+(?:\.\d+)?)/g)].map(m => Number(m[1]));
+        if (montos.length) b.precio = montos[montos.length - 1];
+        break;
+      }
+      case 'observaciones': if (valor) b.observaciones = valor; break;
+    }
   });
 
-  // Un enlace de ubicación (Google Maps, WhatsApp) va al campo de link; el resto de la referencia, como texto
+  // Un enlace de ubicación (Google Maps, WhatsApp) va al campo de link; el resto, como texto
   const url = texto.match(/https?:\/\/[^\s]+/i);
   if (url) {
     b.linkMaps = url[0].replace(/[).,;]+$/, '');
-    b.referencia = b.referencia.replace(b.linkMaps, '').replace(/\s+/g, ' ').trim();
-    b.direccion = b.direccion.replace(b.linkMaps, '').replace(/\s+/g, ' ').trim();
+    const quitar = (v: string) => v.replace(b.linkMaps, '').replace(/\s+/g, ' ').trim();
+    b.referencia = quitar(b.referencia);
+    b.direccion = quitar(b.direccion);
+    if (b.servicio) b.servicio = quitar(b.servicio);
   }
 
   // Sin etiquetas (mensaje libre): si hay un número de 9 dígitos lo tomamos
@@ -147,7 +228,105 @@ export const interpretarAgendaRapida = (texto: string): BorradorAgenda => {
     if (t9) b.telefono = t9[1];
   }
   b.distrito = detectarDistrito(b.direccion || texto);
+  // "Jirón Solidaridad 738 (Los Olivos)": el distrito ya va en su campo; al enviar se vuelve a poner entre paréntesis
+  if (b.distrito) {
+    const sinDistrito = b.direccion.replace(/\s*\(([^)]+)\)/g, (m, p) => (sinTildes(p.trim()) === sinTildes(b.distrito) ? '' : m)).trim();
+    if (sinDistrito) b.direccion = sinDistrito;
+  }
   return b;
+};
+
+/** Es la plantilla de una agenda ya armada (trae fecha o servicio), no solo los datos del cliente. */
+export const esAgendaArmada = (b: BorradorAgenda): boolean => Boolean(b.fecha || b.servicio);
+
+// ---------------------------------------------------------------------------
+// Servicio escrito a mano ("mueble en L + banqueta + colchón 2plz") → ítems del catálogo
+// ---------------------------------------------------------------------------
+const VACIAS = new Set(['en', 'de', 'del', 'y', 'la', 'el', 'los', 'las', 'con', 'para', 'un', 'una', 'x']);
+
+const fichas = (v: string): string[] =>
+  sinTildes(v)
+    .replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/\b1\s*1\/2\b|\bmedia\b/g, '1.5')
+    .replace(/(\d(?:\.\d)?)\s*(?:plz|pl|plazas?|p)\b\.?/g, '$1 plazas')
+    .replace(/\bplz\b/g, 'plazas')
+    .replace(/[^a-z0-9.\s]/g, ' ')
+    .split(/\s+/)
+    .map(w => w.replace(/\.$/, ''))
+    .filter(w => w && !VACIAS.has(w))
+    .map(w => (/^[a-z]{4,}(es|s)$/.test(w) ? w.replace(/(es|s)$/, '') : w));
+
+export interface ItemLeido {
+  texto: string;
+  sub: SubcategoriaCatalogo;
+  cat: CategoriaCatalogo;
+  cantidad: number;
+  /** Había otra opción igual de parecida (ej. Mueble en L Pequeño / Grande) */
+  dudoso: boolean;
+}
+
+export const emparejarServicios = (texto: string, catalogo: CategoriaCatalogo[]): { items: ItemLeido[]; sinEncontrar: string[] } => {
+  const items: ItemLeido[] = [];
+  const sinEncontrar: string[] = [];
+  const opciones = catalogo.flatMap(cat => cat.subcategorias.map(sub => ({ cat, sub, f: fichas(sub.nombre) })));
+
+  for (const parte of texto.split(/\s*\+\s*|\s*,\s*|\n+/).map(x => x.trim()).filter(Boolean)) {
+    const buscar = (fs: string[]) => {
+      const nums = fs.filter(w => /^\d/.test(w));
+      const puntuados = opciones
+        .map(o => {
+          const oNums = o.f.filter(w => /^\d/.test(w));
+          // Si los dos traen medida (2 plazas / 1.5 plazas), tienen que coincidir
+          if (nums.length && oNums.length && !nums.some(n => oNums.includes(n))) return { o, p: 0 };
+          const coinciden = fs.filter(w => o.f.some(x => x === w || (w.length >= 4 && x.startsWith(w)) || (x.length >= 4 && w.startsWith(x)))).length;
+          return { o, p: coinciden / fs.length + coinciden / (o.f.length * 10) };
+        })
+        .filter(x => x.p >= 0.6)
+        .sort((a, z) => z.p - a.p);
+      return puntuados;
+    };
+
+    const fs = fichas(parte);
+    if (!fs.length) continue;
+    let cantidad = 1;
+    let candidatos = buscar(fs);
+    // "2 banquetas": el número inicial es la cantidad si el catálogo no lo trae en el nombre
+    const inicial = fs[0].match(/^(\d+)$/);
+    if (inicial && fs.length > 1 && (!candidatos.length || !candidatos[0].o.f.includes(fs[0]))) {
+      const sinNumero = buscar(fs.slice(1));
+      if (sinNumero.length) { candidatos = sinNumero; cantidad = Number(inicial[1]); }
+    }
+    if (!candidatos.length) { sinEncontrar.push(parte); continue; }
+    const [mejor, segundo] = candidatos;
+    items.push({ texto: parte, sub: mejor.o.sub, cat: mejor.o.cat, cantidad, dudoso: Boolean(segundo && Math.abs(segundo.p - mejor.p) < 0.0001) });
+  }
+  return { items, sinEncontrar };
+};
+
+/** Reparte el precio total entre los ítems según su precio sugerido (redondeado a soles, el último ajusta). */
+export const repartirPrecio = (sugeridos: number[], total: number): number[] => {
+  const suma = sugeridos.reduce((a, x) => a + x, 0);
+  if (!sugeridos.length) return [];
+  const precios = sugeridos.map(x => (suma > 0 ? Math.round((x / suma) * total) : Math.round(total / sugeridos.length)));
+  precios[precios.length - 1] += total - precios.reduce((a, x) => a + x, 0);
+  return precios;
+};
+
+/** "4:00pm aprox" → franja de la lista ("4:00pm - 5:00pm Aprox") si existe; si no, el texto tal cual. Devuelve también los minutos. */
+export const leerHora = (v: string, franjas: string[]): { hora: string; minutos: number | null } => {
+  const m = sinTildes(v).match(/(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?)?/);
+  if (!m) return { hora: v.trim(), minutos: null };
+  let h = Number(m[1]);
+  const min = Number(m[2] || 0);
+  const suf = (m[3] || '').replace(/[\s.]/g, '');
+  if (suf === 'pm' && h < 12) h += 12;
+  if (suf === 'am' && h === 12) h = 0;
+  if (!suf && h >= 1 && h <= 7) h += 12; // "4:00" sin am/pm en este negocio es de tarde
+  const minutos = h * 60 + min;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  const inicio = `${h12}:${String(min).padStart(2, '0')}${h >= 12 ? 'pm' : 'am'} -`;
+  const franja = franjas.find(f => f.startsWith(inicio));
+  return { hora: franja || v.trim(), minutos };
 };
 
 /** Saca el enlace de un texto compartido (ej. "Ubicación: https://maps.app.goo.gl/..."); si no hay enlace, devuelve el texto tal cual. */
