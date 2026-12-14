@@ -31,7 +31,8 @@ import {
   formatMontoSoles 
 } from '../../utils/businessRules';
 import { puntosDeSubcategoria } from '../../utils/puntos';
-import { sugerirOperarios } from '../../utils/sugerenciaOperarios';
+import { sugerirOperarios, sugerirDistanciaActiva } from '../../utils/sugerenciaOperarios';
+import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
 
 interface CreateServiceViewProps {
   onSuccess: (savedService: any, compartirDirecto: boolean) => void;
@@ -160,12 +161,20 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   }, []);
 
   // Servicios ya agendados ese día: sirven para sugerir al operario que le queda más cerca
+  // (opcional: se enciende en Ajustes, por separado para Administración y Ventas)
+  const [sugerirActivo, setSugerirActivo] = useState<boolean>(sugerirDistanciaActiva);
+  useEffect(() => {
+    const actualizar = () => setSugerirActivo(sugerirDistanciaActiva());
+    window.addEventListener(EVENTO_CONFIG, actualizar);
+    return () => window.removeEventListener(EVENTO_CONFIG, actualizar);
+  }, []);
   const [serviciosDelDia, setServiciosDelDia] = useState<ServicioAgenda[]>([]);
   useEffect(() => {
+    if (!sugerirActivo) return;
     let vigente = true;
     fetchServiciosPorFecha(fecha).then(l => { if (vigente) setServiciosDelDia(l); }).catch(() => {});
     return () => { vigente = false; };
-  }, [fecha]);
+  }, [fecha, sugerirActivo]);
 
   // Actualizar hora estimada por defecto al cambiar de turno (no al abrir: así se respeta la hora pegada)
   const primerTurno = useRef(true);
@@ -321,8 +330,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
 
   // Sugerencia por cercanía: a quién le alarga menos el recorrido del día
   const sugerencias = useMemo(
-    () => sugerirOperarios({ fecha, horario, hora_estimada: horaEstimada, distrito, link_maps: linkMaps }, serviciosDelDia, operariosDisponibles),
-    [fecha, horario, horaEstimada, distrito, linkMaps, serviciosDelDia, operariosDisponibles]
+    () => !sugerirActivo ? [] : sugerirOperarios({ fecha, horario, hora_estimada: horaEstimada, distrito, link_maps: linkMaps }, serviciosDelDia, operariosDisponibles),
+    [sugerirActivo, fecha, horario, horaEstimada, distrito, linkMaps, serviciosDelDia, operariosDisponibles]
   );
   const sugeridos = sugerencias.filter(x => !x.ocupado && x.kmExtra !== null).slice(0, 3);
   const ocupadosEnTurno = new Set(sugerencias.filter(x => x.ocupado).map(x => x.operario.id));

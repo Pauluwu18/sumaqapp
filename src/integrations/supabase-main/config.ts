@@ -12,7 +12,8 @@ export const EVENTO_CONFIG = 'sumaq-config';
 
 export const CLAVES_CONFIG = {
   catalogo_servicios: 'sumaq_catalogo_servicios',
-  pago_por_punto: 'sumaq_pago_punto'
+  pago_por_punto: 'sumaq_pago_punto',
+  sugerir_distancia: 'sumaq_sugerir_distancia'
 } as const;
 type Clave = keyof typeof CLAVES_CONFIG;
 

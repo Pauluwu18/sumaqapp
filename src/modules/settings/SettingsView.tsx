@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Navigation } from 'lucide-react';
+import { leerSugerirDistancia, guardarSugerirDistancia, type AjusteSugerirDistancia } from '../../utils/sugerenciaOperarios';
 import { 
   Cloud, RefreshCw, Sparkles, ShieldCheck, 
   Smartphone, Monitor, Zap, Info, CheckCircle2 
@@ -16,6 +18,12 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({ gestionarPerfiles = null }) => {
   const [sincronizando, setSincronizando] = useState(false);
   const [mensaje, setMensaje] = useState('');
+  const [sugerirDistancia, setSugerirDistancia] = useState<AjusteSugerirDistancia>(leerSugerirDistancia);
+  const cambiarSugerir = (rol: keyof AjusteSugerirDistancia) => {
+    const nuevo = { ...sugerirDistancia, [rol]: !sugerirDistancia[rol] };
+    setSugerirDistancia(nuevo);
+    guardarSugerirDistancia(nuevo);
+  };
   
   const mainConfig = getMainSupabaseConfig();
   const isMainConectado = isMainSupabaseConfigured();
@@ -114,6 +122,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ gestionarPerfiles = 
         </div>
 
         {gestionarPerfiles && <PerfilesManager actor={gestionarPerfiles.actor} />}
+
+        {/* SUGERENCIA DE OPERARIO POR DISTANCIA (opcional, por rol) */}
+        <div className="bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-3">
+          <div className="flex items-center gap-2">
+            <Navigation className="w-4 h-4 text-[#00CED1]" />
+            <h3 className="font-extrabold text-xs text-[#F0F4F8]">Sugerir operario por distancia</h3>
+          </div>
+          <p className="text-[11px] text-[#8A9BB0] leading-relaxed">
+            Al agendar (y en Agenda rápida) muestra qué operarios quedan más cerca según sus servicios de antes y después ese día.
+          </p>
+          {([
+            ['administrador', 'Administración'],
+            ['ventas', 'Vendedores (Ventas)']
+          ] as [keyof AjusteSugerirDistancia, string][]).map(([rol, etiqueta]) => (
+            <button
+              key={rol}
+              type="button"
+              role="switch"
+              aria-checked={sugerirDistancia[rol]}
+              onClick={() => cambiarSugerir(rol)}
+              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#111418] border border-[#252D38] cursor-pointer"
+            >
+              <span className="text-xs font-bold text-[#F0F4F8]">{etiqueta}</span>
+              <span className={`w-10 h-6 rounded-full p-0.5 transition ${sugerirDistancia[rol] ? 'bg-[#00CED1]' : 'bg-[#2E3847]'}`}>
+                <span className={`block w-5 h-5 rounded-full bg-white transition ${sugerirDistancia[rol] ? 'translate-x-4' : ''}`} />
+              </span>
+            </button>
+          ))}
+        </div>
 
         {/* 2. PROTECCIÓN DE CREDENCIALES */}
         <div className="bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-2.5">

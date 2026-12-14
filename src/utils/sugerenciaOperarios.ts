@@ -1,5 +1,41 @@
 import type { Operario, ServicioAgenda, TurnoHorario } from '../types';
 import { ordenTurno } from './businessRules';
+import { CLAVES_CONFIG, EVENTO_CONFIG, publicarConfig } from '../integrations/supabase-main/config';
+
+// ---------------------------------------------------------------------------
+// Ajuste: sugerir operario por distancia (opcional, por rol). Se comparte entre celular y PC.
+// ---------------------------------------------------------------------------
+export interface AjusteSugerirDistancia {
+  administrador: boolean;
+  ventas: boolean;
+}
+
+export const leerSugerirDistancia = (): AjusteSugerirDistancia => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLAVES_CONFIG.sugerir_distancia) || 'null');
+    return { administrador: Boolean(v?.administrador), ventas: Boolean(v?.ventas) };
+  } catch {
+    return { administrador: false, ventas: false };
+  }
+};
+
+export const guardarSugerirDistancia = (v: AjusteSugerirDistancia) => {
+  localStorage.setItem(CLAVES_CONFIG.sugerir_distancia, JSON.stringify(v));
+  publicarConfig('sugerir_distancia', v);
+  window.dispatchEvent(new Event(EVENTO_CONFIG));
+};
+
+/** ¿Está activa para el usuario con sesión? (Ventas usa su propio interruptor; el resto, el de Administración) */
+export const sugerirDistanciaActiva = (): boolean => {
+  let rol = '';
+  try {
+    rol = JSON.parse(localStorage.getItem('sumaq_auth_user') || 'null')?.role || '';
+  } catch {
+    /* sin sesión */
+  }
+  const a = leerSugerirDistancia();
+  return rol === 'Ventas' ? a.ventas : a.administrador;
+};
 
 // ---------------------------------------------------------------------------
 // Sugerencia de operario por cercanía
