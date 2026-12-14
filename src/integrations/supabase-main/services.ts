@@ -259,17 +259,28 @@ export const deleteVanFromFlota = (vanId: string): Vehiculo[] => {
 // =========================================================================
 // CODIFICACIÓN LIMPIA DE METADATOS (VAN, OPERARIO Y TELÉFONO 2 EN COMENTARIOS)
 // =========================================================================
-export const encodeMetadataComentarios = (comentarios = '', vanNombre = '', operarioId = '', tel2 = ''): string => {
+/** Coordenadas como texto corto para guardarlas en los metadatos: "-12.034512,-77.041230" */
+export const geoTexto = (s?: { lat?: number; lng?: number } | null): string =>
+  s && typeof s.lat === 'number' && typeof s.lng === 'number' ? `${s.lat.toFixed(6)},${s.lng.toFixed(6)}` : '';
+
+const geoDeTexto = (g: string): { lat?: number; lng?: number } => {
+  const m = g.match(/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/);
+  return m ? { lat: Number(m[1]), lng: Number(m[2]) } : {};
+};
+
+export const encodeMetadataComentarios = (comentarios = '', vanNombre = '', operarioId = '', tel2 = '', geo = ''): string => {
   const cleanCom = (comentarios || '')
     .replace(/\[VAN:[^\]]*\]\s*/g, '')
     .replace(/\[OP:[^\]]*\]\s*/g, '')
     .replace(/\[TEL2:[^\]]*\]\s*/g, '')
+    .replace(/\[GEO:[^\]]*\]\s*/g, '')
     .trim();
 
   const parts: string[] = [];
   if (vanNombre) parts.push(`[VAN:${vanNombre}]`);
   if (operarioId) parts.push(`[OP:${operarioId}]`);
   if (tel2) parts.push(`[TEL2:${tel2}]`);
+  if (geo) parts.push(`[GEO:${geo}]`);
   if (cleanCom) parts.push(cleanCom);
 
   return parts.join(' ').trim();
@@ -299,10 +310,18 @@ export const decodeMetadataComentarios = (comentarios = '') => {
     clean = clean.replace(/\[TEL2:[^\]]*\]\s*/g, '');
   }
 
+  let geo = '';
+  const geoMatch = clean.match(/\[GEO:([^\]]+)\]/);
+  if (geoMatch) {
+    geo = geoMatch[1].trim();
+    clean = clean.replace(/\[GEO:[^\]]*\]\s*/g, '');
+  }
+
   return {
     vanNombre,
     operarioId,
     tel2,
+    geo,
     comentarios: clean.trim()
   };
 };
@@ -326,7 +345,7 @@ const setLocalServices = (list: ServicioAgenda[]) => {
 // =========================================================================
 // Convierte una fila de servicios_agenda al modelo de la app (compartido por las consultas)
 const mapServicioRemoto = (item: any, allOperators: Operario[]): ServicioAgenda => {
-  const { vanNombre: decVan, operarioId: decOp, tel2: decTel2, comentarios: cleanCom } = decodeMetadataComentarios(item.comentarios);
+  const { vanNombre: decVan, operarioId: decOp, tel2: decTel2, geo: decGeo, comentarios: cleanCom } = decodeMetadataComentarios(item.comentarios);
   const vanNombre = decVan || (item.es_taxi ? 'TAXI 1' : 'Sin movilidad');
   const opIds = decOp ? [decOp] : [];
   const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
@@ -335,6 +354,7 @@ const mapServicioRemoto = (item: any, allOperators: Operario[]): ServicioAgenda 
     ...item,
     horario: normalizarTurno(item.horario),
     telefono_secundario: decTel2 || item.telefono_secundario || '',
+    ...geoDeTexto(decGeo),
     van_nombre: vanNombre,
     operario_ids: opIds,
     operarios: operariosAsignados,
@@ -494,7 +514,8 @@ export const saveServicioAgenda = async (
     servicioData.comentarios, 
     van, 
     opId, 
-    servicioData.telefono_secundario
+    servicioData.telefono_secundario,
+    geoTexto(servicioData)
   );
 
   // Columnas exactas de la tabla servicios_agenda en Supabase
@@ -626,7 +647,7 @@ export const updateServicioOperario = async (
   const van = item?.van_nombre || (item?.es_taxi ? 'TAXI 1' : 'Sin movilidad');
   const dec = decodeMetadataComentarios(item?.comentarios);
   const tel2 = item?.telefono_secundario || dec.tel2;
-  const newComentarios = encodeMetadataComentarios(dec.comentarios, van, operarioId, tel2);
+  const newComentarios = encodeMetadataComentarios(dec.comentarios, van, operarioId, tel2, geoTexto(item) || dec.geo);
 
   if (supa && !servicioId.startsWith('srv-')) {
     try {
@@ -656,7 +677,7 @@ export const updateServicioMovilidad = async (servicioId: string, vanNombre: str
   const opId = item?.operario_ids?.[0] || item?.operario_id || '';
   const dec = decodeMetadataComentarios(item?.comentarios);
   const tel2 = item?.telefono_secundario || dec.tel2;
-  const newComentarios = encodeMetadataComentarios(dec.comentarios, vanNombre, opId, tel2);
+  const newComentarios = encodeMetadataComentarios(dec.comentarios, vanNombre, opId, tel2, geoTexto(item) || dec.geo);
 
   if (supa && !servicioId.startsWith('srv-')) {
     try {
@@ -714,7 +735,12 @@ export const updateServicio = async (
   const opId = updates.operario_ids?.[0] ?? current?.operario_ids?.[0] ?? currentDec.operarioId;
   const tel2 = updates.telefono_secundario !== undefined ? updates.telefono_secundario : (current?.telefono_secundario ?? currentDec.tel2);
   const rawCom = updates.comentarios ?? currentDec.comentarios;
-  const newComentarios = encodeMetadataComentarios(rawCom, van, opId, tel2);
+  // Coordenadas: las nuevas si vienen; si cambió el link sin coordenadas nuevas, se descartan las viejas
+  const linkCambio = updates.link_maps !== undefined && updates.link_maps !== (current?.link_maps ?? '');
+  const geo = updates.lat !== undefined || updates.lng !== undefined
+    ? geoTexto(updates)
+    : linkCambio ? '' : (geoTexto(current) || currentDec.geo);
+  const newComentarios = encodeMetadataComentarios(rawCom, van, opId, tel2, geo);
 
   const dbUpdates: any = {};
   if (updates.servicio_detalle !== undefined) dbUpdates.servicio_detalle = updates.servicio_detalle;
@@ -748,6 +774,10 @@ export const updateServicio = async (
   }
 
   if (current) {
+    if (linkCambio && updates.lat === undefined) {
+      delete current.lat;
+      delete current.lng;
+    }
     Object.assign(current, updates);
     setLocalServices(list);
   }

@@ -31,7 +31,8 @@ import {
   formatMontoSoles 
 } from '../../utils/businessRules';
 import { puntosDeSubcategoria } from '../../utils/puntos';
-import { sugerirOperarios, sugerirDistanciaActiva } from '../../utils/sugerenciaOperarios';
+import { sugerirOperarios, sugerirDistanciaActiva, coordenadasDelDia, type DistanciaReal } from '../../utils/sugerenciaOperarios';
+import { resolverCoordenadas, matrizDistancias, type Coords, type MatrizDistancias } from '../../integrations/supabase-main/ubicacion';
 import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
 
 interface CreateServiceViewProps {
@@ -176,6 +177,25 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
     return () => { vigente = false; };
   }, [fecha, sugerirActivo]);
 
+  // Ubicación exacta del link de Maps (los cortos se leen con la Edge Function "ubicacion")
+  const [coordsNuevo, setCoordsNuevo] = useState<Coords | null>(null);
+  const [estadoUbic, setEstadoUbic] = useState<'' | 'buscando' | 'ok' | 'no'>('');
+  useEffect(() => {
+    setCoordsNuevo(null);
+    if (!esLinkMaps(linkMaps)) { setEstadoUbic(''); return; }
+    setEstadoUbic('buscando');
+    let vigente = true;
+    const t = setTimeout(() => {
+      resolverCoordenadas(linkMaps).then(c => {
+        if (!vigente) return;
+        setCoordsNuevo(c);
+        setEstadoUbic(c ? 'ok' : 'no');
+      });
+    }, 500);
+    return () => { vigente = false; clearTimeout(t); };
+  }, [linkMaps]);
+
+
   // Actualizar hora estimada por defecto al cambiar de turno (no al abrir: así se respeta la hora pegada)
   const primerTurno = useRef(true);
   useEffect(() => {
@@ -297,6 +317,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         direccion: direccion.trim(),
         referencia: referencia.trim(),
         link_maps: linkMaps.trim(),
+        ...(coordsNuevo || {}),
         fecha,
         horario,
         hora_estimada: horaEstimada,
@@ -329,9 +350,36 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   };
 
   // Sugerencia por cercanía: a quién le alarga menos el recorrido del día
+  // Km y minutos por calles (OpenRouteService) entre las direcciones con ubicación exacta del día
+  const ubicNuevo = { distrito, link_maps: linkMaps, ...(coordsNuevo || {}) };
+  const puntosDia = useMemo(
+    () => (sugerirActivo ? coordenadasDelDia(ubicNuevo, serviciosDelDia) : []),
+    [sugerirActivo, distrito, linkMaps, coordsNuevo, serviciosDelDia] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const [matriz, setMatriz] = useState<{ puntos: Coords[]; m: MatrizDistancias } | null>(null);
+  useEffect(() => {
+    if (puntosDia.length < 2) { setMatriz(null); return; }
+    let vigente = true;
+    const t = setTimeout(() => {
+      matrizDistancias(puntosDia).then(m => { if (vigente) setMatriz(m ? { puntos: puntosDia, m } : null); });
+    }, 700);
+    return () => { vigente = false; clearTimeout(t); };
+  }, [puntosDia]);
+  const distanciaReal = useMemo<DistanciaReal | undefined>(() => {
+    if (!matriz) return undefined;
+    const idx = (c: Coords) => matriz.puntos.findIndex(p => Math.abs(p.lat - c.lat) < 1e-5 && Math.abs(p.lng - c.lng) < 1e-5);
+    return (a, b) => {
+      const i = idx(a);
+      const j = idx(b);
+      const km = i >= 0 && j >= 0 ? matriz.m.km[i]?.[j] : null;
+      const min = i >= 0 && j >= 0 ? matriz.m.min[i]?.[j] : null;
+      return typeof km === 'number' ? { km, min: typeof min === 'number' ? min : 0 } : null;
+    };
+  }, [matriz]);
+
   const sugerencias = useMemo(
-    () => !sugerirActivo ? [] : sugerirOperarios({ fecha, horario, hora_estimada: horaEstimada, distrito, link_maps: linkMaps }, serviciosDelDia, operariosDisponibles),
-    [sugerirActivo, fecha, horario, horaEstimada, distrito, linkMaps, serviciosDelDia, operariosDisponibles]
+    () => !sugerirActivo ? [] : sugerirOperarios({ fecha, horario, hora_estimada: horaEstimada, ...ubicNuevo }, serviciosDelDia, operariosDisponibles, distanciaReal),
+    [sugerirActivo, fecha, horario, horaEstimada, distrito, linkMaps, coordsNuevo, serviciosDelDia, operariosDisponibles, distanciaReal] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const sugeridos = sugerencias.filter(x => !x.ocupado && x.kmExtra !== null).slice(0, 3);
   const ocupadosEnTurno = new Set(sugerencias.filter(x => x.ocupado).map(x => x.operario.id));
@@ -493,6 +541,13 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
             onChange={(e) => setLinkMaps(extraerLinkMaps(e.target.value))}
             className="w-full px-3 py-2 text-xs bg-[#111418] border border-[#252D38] rounded-xl text-[#F0F4F8] placeholder-[#4A5A70] focus:ring-1 focus:ring-[#00CED1] focus:outline-none"
           />
+          {!borrador && estadoUbic && (
+            <p className={`text-[10px] font-bold ${estadoUbic === 'ok' ? 'text-emerald-400' : estadoUbic === 'no' ? 'text-[#8A9BB0]' : 'text-[#8A9BB0]'}`}>
+              {estadoUbic === 'buscando' && 'Leyendo la ubicación del link…'}
+              {estadoUbic === 'ok' && '📍 Ubicación exacta leída del link'}
+              {estadoUbic === 'no' && 'No se pudo leer la ubicación exacta: se usará el distrito'}
+            </p>
+          )}
         </div>
 
         {/* 3. SECCIÓN PROGRAMACIÓN & HORARIOS */}
@@ -631,6 +686,13 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
               ) : (
                 <p className="text-[11px] font-bold text-amber-400">Esto no parece un link de Google Maps.</p>
               )
+            )}
+            {estadoUbic && (
+              <p className={`text-[10px] font-bold ${estadoUbic === 'ok' ? 'text-emerald-400' : estadoUbic === 'no' ? 'text-[#8A9BB0]' : 'text-[#8A9BB0]'}`}>
+                {estadoUbic === 'buscando' && 'Leyendo la ubicación del link…'}
+                {estadoUbic === 'ok' && '📍 Ubicación exacta leída del link'}
+                {estadoUbic === 'no' && 'No se pudo leer la ubicación exacta: se usará el distrito'}
+              </p>
             )}
             <p className="text-[10px] text-[#8A9BB0]">Opcional. Se enviará debajo de la dirección.</p>
           </div>
@@ -854,15 +916,16 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                       <span className="block text-[10px] text-[#8A9BB0]">{sg.motivo}</span>
                       {sg.justo && <span className="block text-[10px] font-bold text-amber-400">⚠️ Va justo de tiempo entre turnos</span>}
                     </span>
-                    <span className="text-[11px] font-black text-emerald-400 whitespace-nowrap">
-                      +{Math.round(sg.kmExtra ?? 0)} km
+                    <span className="text-right whitespace-nowrap">
+                      <span className="block text-[11px] font-black text-emerald-400">+{Math.round(sg.kmExtra ?? 0)} km</span>
+                      {sg.porCalles && <span className="block text-[9px] font-bold text-[#8A9BB0]">por calles</span>}
                     </span>
                     {elegido && <Check className="w-4 h-4 text-[#00CED1] shrink-0" />}
                   </button>
                 );
               })}
               <p className="text-[10px] text-[#4A5A70]">
-                Km extra que le suma a su recorrido del día (aprox., por distrito o por el link de Maps).
+                Km extra que le suma a su recorrido del día: por calles cuando hay ubicación exacta; si no, aproximado por distrito.
               </p>
             </div>
           )}

@@ -1,6 +1,7 @@
 import type { Operario, ServicioAgenda, TurnoHorario } from '../types';
 import { ordenTurno } from './businessRules';
 import { CLAVES_CONFIG, EVENTO_CONFIG, publicarConfig } from '../integrations/supabase-main/config';
+import { coordsDeLinkLocal, type Coords } from '../integrations/supabase-main/ubicacion';
 
 // ---------------------------------------------------------------------------
 // Ajuste: sugerir operario por distancia (opcional, por rol). Se comparte entre celular y PC.
@@ -45,7 +46,9 @@ export const sugerirDistanciaActiva = (): boolean => {
 // alarga su recorrido del día si se le mete este servicio en medio:
 //   antes → nuevo → después   (en vez de   antes → después)
 // Gana quien menos kilómetros extra hace. Sin GPS: se usa el punto del link de
-// Google Maps cuando el link es largo (trae coordenadas) y, si no, el centro del distrito.
+// Google Maps (guardado al agendar o leído del link largo) y, si no, el centro del distrito.
+// Si la Edge Function "ubicacion" está desplegada, los km salen de la ruta real por calles
+// (OpenRouteService) entre las direcciones con ubicación exacta.
 // ---------------------------------------------------------------------------
 
 /** Centro aproximado de cada distrito (lat, lng). */
@@ -97,29 +100,45 @@ const KM_DIA_LIBRE = 8;
 /** Entre turnos seguidos, más de esto es ir muy justo de tiempo. */
 const KM_JUSTO = 12;
 
-const coordsDeLink = (link?: string): [number, number] | null => {
-  if (!link) return null;
-  const l = decodeURIComponent(link);
-  const m =
-    l.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ||
-    l.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) ||
-    l.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
-  if (!m) return null;
-  const lat = Number(m[1]);
-  const lng = Number(m[2]);
-  // Solo si cae en Lima (evita leer otros números del link)
-  return lat < -11.5 && lat > -12.6 && lng < -76.6 && lng > -77.3 ? [lat, lng] : null;
-};
+/** Entre turnos seguidos, más de estos minutos de viaje es ir muy justo. */
+const MIN_JUSTO = 45;
+
+/** Distancia real por calles entre dos coordenadas exactas (OpenRouteService), si se tiene. */
+export type DistanciaReal = (a: Coords, b: Coords) => { km: number; min: number } | null;
 
 interface Punto {
   distrito: string;
   coords: [number, number] | null;
-  exacto: boolean;
+  exacto: Coords | null;
 }
 
-const punto = (distrito: string, link?: string): Punto => {
-  const exacto = coordsDeLink(link);
-  return { distrito, coords: exacto || CENTRO_DISTRITO[distrito] || null, exacto: Boolean(exacto) };
+/** Ubicación de un servicio: sus coordenadas guardadas, las del link largo, o el centro del distrito. */
+const punto = (s: { distrito: string; link_maps?: string; lat?: number; lng?: number }): Punto => {
+  const exacto = typeof s.lat === 'number' && typeof s.lng === 'number' ? { lat: s.lat, lng: s.lng } : coordsDeLinkLocal(s.link_maps);
+  return {
+    distrito: s.distrito,
+    coords: exacto ? [exacto.lat, exacto.lng] : CENTRO_DISTRITO[s.distrito] || null,
+    exacto
+  };
+};
+
+/** Todas las coordenadas exactas del día (el servicio nuevo primero), para pedir la matriz de una vez. */
+export const coordenadasDelDia = (
+  nuevo: { distrito: string; link_maps?: string; lat?: number; lng?: number },
+  serviciosDelDia: ServicioAgenda[],
+  max = 25
+): Coords[] => {
+  const lista: Coords[] = [];
+  const clave = (c: Coords) => `${c.lat.toFixed(5)},${c.lng.toFixed(5)}`;
+  const vistos = new Set<string>();
+  for (const s of [nuevo, ...serviciosDelDia.filter(x => x.estado !== 'CANCELADO')]) {
+    const e = punto(s).exacto;
+    if (e && !vistos.has(clave(e)) && lista.length < max) {
+      vistos.add(clave(e));
+      lista.push(e);
+    }
+  }
+  return lista;
 };
 
 const kmLineaRecta = ([a1, o1]: [number, number], [a2, o2]: [number, number]) => {
@@ -131,11 +150,21 @@ const kmLineaRecta = ([a1, o1]: [number, number], [a2, o2]: [number, number]) =>
   return 2 * R * Math.asin(Math.sqrt(h));
 };
 
-/** Kilómetros aproximados de recorrido entre dos puntos (null si no se sabe dónde queda alguno). */
-const km = (a: Punto, b: Punto): number | null => {
+interface Tramo {
+  km: number;
+  min: number | null;
+  porCalles: boolean;
+}
+
+/** Recorrido entre dos puntos: por calles si se tiene, si no aproximado (null si no se sabe dónde queda alguno). */
+const tramo = (a: Punto, b: Punto, real?: DistanciaReal): Tramo | null => {
+  if (a.exacto && b.exacto && real) {
+    const r = real(a.exacto, b.exacto);
+    if (r) return { km: r.km, min: r.min, porCalles: true };
+  }
   if (!a.coords || !b.coords) return null;
-  if (a.distrito === b.distrito && !(a.exacto && b.exacto)) return KM_MISMO_DISTRITO;
-  return Math.max(1, kmLineaRecta(a.coords, b.coords) * FACTOR_CALLES);
+  if (a.distrito === b.distrito && !(a.exacto && b.exacto)) return { km: KM_MISMO_DISTRITO, min: null, porCalles: false };
+  return { km: Math.max(1, kmLineaRecta(a.coords, b.coords) * FACTOR_CALLES), min: null, porCalles: false };
 };
 
 const minutosDeHora = (h?: string): number => {
@@ -161,14 +190,17 @@ export interface SugerenciaOperario {
   motivo: string;
   /** Va muy justo de tiempo entre turnos seguidos */
   justo: boolean;
+  /** Los km salieron de la ruta real por calles (OpenRouteService) */
+  porCalles: boolean;
 }
 
 export const sugerirOperarios = (
-  nuevo: { fecha: string; horario: TurnoHorario; hora_estimada?: string; distrito: string; link_maps?: string; id?: string },
+  nuevo: { fecha: string; horario: TurnoHorario; hora_estimada?: string; distrito: string; link_maps?: string; lat?: number; lng?: number; id?: string },
   serviciosDelDia: ServicioAgenda[],
-  operarios: Operario[]
+  operarios: Operario[],
+  real?: DistanciaReal
 ): SugerenciaOperario[] => {
-  const aqui = punto(nuevo.distrito, nuevo.link_maps);
+  const aqui = punto(nuevo);
   const ordenNuevo = orden(nuevo);
   const turnoNuevo = ordenTurno(nuevo.horario);
   const validos = serviciosDelDia.filter(s => s.estado !== 'CANCELADO' && s.id !== nuevo.id && s.fecha === nuevo.fecha);
@@ -178,33 +210,39 @@ export const sugerirOperarios = (
     const base = { operario, serviciosDelDia: suyos.length };
 
     if (suyos.some(s => ordenTurno(s.horario) === turnoNuevo)) {
-      return { ...base, kmExtra: null, ocupado: true, justo: false, motivo: 'Ya tiene un servicio en ese turno' };
+      return { ...base, kmExtra: null, ocupado: true, justo: false, porCalles: false, motivo: 'Ya tiene un servicio en ese turno' };
     }
     const antes = [...suyos].reverse().find(s => orden(s) < ordenNuevo);
     const despues = suyos.find(s => orden(s) > ordenNuevo);
     if (!antes && !despues) {
-      return { ...base, kmExtra: KM_DIA_LIBRE, ocupado: false, justo: false, motivo: 'Sin servicios ese día' };
+      return { ...base, kmExtra: KM_DIA_LIBRE, ocupado: false, justo: false, porCalles: false, motivo: 'Sin servicios ese día' };
     }
 
-    const pA = antes ? punto(antes.distrito, antes.link_maps) : null;
-    const pD = despues ? punto(despues.distrito, despues.link_maps) : null;
-    const dA = pA ? km(pA, aqui) : null;
-    const dD = pD ? km(aqui, pD) : null;
+    const pA = antes ? punto(antes) : null;
+    const pD = despues ? punto(despues) : null;
+    const tA = pA ? tramo(pA, aqui, real) : null;
+    const tD = pD ? tramo(aqui, pD, real) : null;
     let kmExtra: number | null;
+    let porCalles: boolean;
     if (pA && pD) {
-      const directo = km(pA, pD);
-      kmExtra = dA !== null && dD !== null && directo !== null ? Math.max(0, dA + dD - directo) : null;
+      const directo = tramo(pA, pD, real);
+      kmExtra = tA && tD && directo ? Math.max(0, tA.km + tD.km - directo.km) : null;
+      porCalles = Boolean(tA?.porCalles && tD?.porCalles && directo?.porCalles);
     } else {
-      kmExtra = pA ? dA : dD;
+      const t = tA || tD;
+      kmExtra = t ? t.km : null;
+      porCalles = Boolean(t?.porCalles);
     }
 
+    const texto = (t: Tramo | null) => (t ? ` (${Math.round(t.km)} km${t.min !== null ? `, ${Math.round(t.min)} min` : ''})` : '');
     const partes: string[] = [];
-    if (antes) partes.push(`viene de ${antes.distrito}${dA !== null ? ` (${Math.round(dA)} km)` : ''}`);
-    if (despues) partes.push(`luego va a ${despues.distrito}${dD !== null ? ` (${Math.round(dD)} km)` : ''}`);
+    if (antes) partes.push(`viene de ${antes.distrito}${texto(tA)}`);
+    if (despues) partes.push(`luego va a ${despues.distrito}${texto(tD)}`);
     const seguido = (s?: ServicioAgenda) => s && Math.abs(ordenTurno(s.horario) - turnoNuevo) === 1;
-    const justo = Boolean((seguido(antes) && (dA ?? 0) > KM_JUSTO) || (seguido(despues) && (dD ?? 0) > KM_JUSTO));
+    const muyLejos = (t: Tramo | null) => Boolean(t && (t.min !== null ? t.min > MIN_JUSTO : t.km > KM_JUSTO));
+    const justo = Boolean((seguido(antes) && muyLejos(tA)) || (seguido(despues) && muyLejos(tD)));
     const motivo = partes.join(' · ');
-    return { ...base, kmExtra, ocupado: false, justo, motivo: motivo.charAt(0).toUpperCase() + motivo.slice(1) };
+    return { ...base, kmExtra, ocupado: false, justo, porCalles, motivo: motivo.charAt(0).toUpperCase() + motivo.slice(1) };
   });
 
   // Menos km extra primero; a igualdad, quien tiene menos servicios ese día. Ocupados y sin cálculo al final.

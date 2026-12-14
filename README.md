@@ -60,3 +60,29 @@ La app estará corriendo en:
    - `Project URL`
    - `anon public key`
 5. Puedes agregarlos al archivo `.env` o introducirlos directamente desde la app en el botón **"Supa"** de la barra inferior.
+
+## 📍 Distancias con OpenRouteService (sugerencia de operario)
+
+La sugerencia de operario por distancia (Ajustes → *Sugerir operario por distancia*) funciona sin esto, aproximando por distrito. Con la Edge Function **`ubicacion`** mejora así:
+
+- Lee la **ubicación exacta** de los links de Google Maps, incluidos los cortos (`maps.app.goo.gl/...`), y la guarda con el servicio.
+- Calcula los **km y minutos por calles** entre los servicios del día con [OpenRouteService](https://openrouteservice.org) (plan gratis).
+
+La clave de OpenRouteService queda guardada solo en Supabase, nunca en la app.
+
+### 1. Clave de OpenRouteService
+1. Crea una cuenta gratis en https://account.heigit.org y genera una clave (plan *Standard*).
+
+### 2. Crear la función (desde el panel de Supabase, sin instalar nada)
+1. Supabase → tu proyecto → **Edge Functions** → **Deploy a new function** → **Via Editor**.
+2. Nombre: `ubicacion` (exactamente así).
+3. Borra el código de ejemplo y pega el contenido de `supabase/functions/ubicacion/index.ts`.
+4. **Deploy**.
+
+### 3. Guardar la clave como secreto
+1. Edge Functions → **Secrets** → **Add new secret**.
+2. Nombre: `ORS_API_KEY` · Valor: la clave de OpenRouteService → **Save**.
+
+Con la CLI sería: `supabase secrets set ORS_API_KEY=...` y `supabase functions deploy ubicacion`.
+
+> Si la función no está creada o falla, la app no se rompe: sigue usando la distancia aproximada por distrito.

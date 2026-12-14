@@ -31,6 +31,9 @@ export interface ServicioAgenda {
   direccion: string;
   referencia?: string;
   link_maps?: string;
+  /** Coordenadas exactas sacadas del link de Maps (si se pudieron leer) */
+  lat?: number;
+  lng?: number;
   fecha: string; // 'YYYY-MM-DD'
   horario: TurnoHorario;
   hora_estimada?: string; // ej. '09:30 AM'
