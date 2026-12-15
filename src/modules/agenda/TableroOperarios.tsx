@@ -1,0 +1,315 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, ChevronLeft, ChevronRight, Move, UserX } from 'lucide-react';
+import type { Operario, ServicioAgenda } from '../../types';
+import { updateServicioOperario } from '../../integrations/supabase-main/services';
+import { ordenTurno, formatMontoSoles, getTodayKey } from '../../utils/businessRules';
+
+// =========================================================================
+// MODO TABLERO: un tablero por operario con su ruta del día.
+// Mantén pulsado un servicio y arrástralo al tablero de otro operario para reasignarlo.
+// =========================================================================
+
+interface Props {
+  fecha: string;
+  servicios: ServicioAgenda[];
+  operarios: Operario[];
+  onCambiarDia: (offset: number) => void;
+  onVer: (s: ServicioAgenda) => void;
+  onClose: () => void;
+}
+
+const SIN_ASIGNAR = '__sin__';
+const ESPERA_PULSACION = 350; // ms manteniendo el dedo para empezar a arrastrar
+const TOLERANCIA_MOVIMIENTO = 10; // px: si se mueve antes, es desplazamiento, no arrastre
+
+const nombreOp = (o: Operario) => o.nombres || o.nombre_completo || 'Operario';
+
+const minutosDeHora = (h?: string): number => {
+  const m = (h || '').toLowerCase().match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/);
+  if (!m) return 0;
+  let hh = Number(m[1]) % 12;
+  if (m[2] === undefined && !m[3]) return 0;
+  if (m[3] === 'pm') hh += 12;
+  return hh * 60 + Number(m[2] || 0);
+};
+
+/** "8:00am - 9:00am Aprox" → "8am"; "11:30am - ..." → "11:30am" */
+const horaCorta = (h?: string) => {
+  const m = (h || '').toLowerCase().match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/);
+  if (!m) return '';
+  return `${m[1]}${m[2] && m[2] !== '00' ? `:${m[2]}` : ''}${m[3]}`;
+};
+
+const distritoCorto = (d: string) =>
+  d
+    .replace(/^San Juan de Lurigancho$/, 'SJL')
+    .replace(/^San Juan de Miraflores$/, 'SJM')
+    .replace(/^San Martín de Porres$/, 'SMP')
+    .replace(/^Villa El Salvador$/, 'VES')
+    .replace(/^Villa María del Triunfo$/, 'VMT')
+    .replace(/^Santiago de Surco$/, 'Surco')
+    .replace(/^Puente Piedra$/, 'P.Piedra')
+    .replace(/^Magdalena del Mar$/, 'Magdalena');
+
+/** 120 → "120"; 120.5 → "120.50" (como se anota a mano) */
+const montoCorto = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+const idOperarioDe = (s: ServicioAgenda) => s.operario_ids?.[0] || s.operario_id || '';
+
+interface Arrastre {
+  servicio: ServicioAgenda;
+  x: number;
+  y: number;
+  sobre: string | null; // tablero bajo el dedo
+}
+
+export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios, onCambiarDia, onVer, onClose }) => {
+  // Cambios hechos aquí se ven al instante (la agenda se refresca sola después)
+  const [reasignados, setReasignados] = useState<Record<string, string>>({});
+  const [arrastre, setArrastre] = useState<Arrastre | null>(null);
+  const [aviso, setAviso] = useState('');
+  const arrastreRef = useRef<Arrastre | null>(null);
+  const pulsacion = useRef<{ timer: number; x: number; y: number; s: ServicioAgenda } | null>(null);
+  const contenedor = useRef<HTMLDivElement>(null);
+  const autoScroll = useRef<number>(0);
+  const ultimoSoltar = useRef<number>(0);
+
+  useEffect(() => setReasignados({}), [fecha]);
+
+  const activos = useMemo(() => servicios.filter(s => s.estado !== 'CANCELADO'), [servicios]);
+  const operarioDe = (s: ServicioAgenda) => (s.id in reasignados ? reasignados[s.id] : idOperarioDe(s));
+
+  const porTablero = useMemo(() => {
+    const mapa = new Map<string, ServicioAgenda[]>();
+    for (const s of activos) {
+      const op = operarioDe(s);
+      const clave = op && operarios.some(o => o.id === op) ? op : SIN_ASIGNAR;
+      mapa.set(clave, [...(mapa.get(clave) || []), s]);
+    }
+    for (const lista of mapa.values()) {
+      lista.sort((a, z) => ordenTurno(a.horario) - ordenTurno(z.horario) || minutosDeHora(a.hora_estimada) - minutosDeHora(z.hora_estimada));
+    }
+    return mapa;
+  }, [activos, operarios, reasignados]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Operarios activos; los que tienen ruta ese día van primero
+  const tableros = useMemo(
+    () =>
+      operarios
+        .filter(o => o.estado === 'ACTIVO')
+        .map((o, i) => ({ o, i, n: porTablero.get(o.id)?.length || 0 }))
+        .sort((a, z) => (z.n > 0 ? 1 : 0) - (a.n > 0 ? 1 : 0) || a.i - z.i)
+        .map(x => x.o),
+    [operarios, porTablero]
+  );
+  const sinAsignar = porTablero.get(SIN_ASIGNAR) || [];
+
+  // ---------------------------------------------------------------------
+  // Arrastre: mantener pulsado → mover → soltar sobre otro tablero
+  // ---------------------------------------------------------------------
+  const tableroEn = (x: number, y: number): string | null =>
+    (document.elementFromPoint(x, y)?.closest('[data-tablero]') as HTMLElement | null)?.dataset.tablero || null;
+
+  const mover = (x: number, y: number) => {
+    const a = arrastreRef.current;
+    if (!a) return;
+    const nuevo = { ...a, x, y, sobre: tableroEn(x, y) };
+    arrastreRef.current = nuevo;
+    setArrastre(nuevo);
+    // Desplazar la vista si el dedo llega al borde de arriba o de abajo
+    const c = contenedor.current;
+    if (c) {
+      const r = c.getBoundingClientRect();
+      autoScroll.current = y < r.top + 60 ? -12 : y > r.bottom - 60 ? 12 : 0;
+    }
+  };
+
+  const soltar = async () => {
+    const a = arrastreRef.current;
+    arrastreRef.current = null;
+    setArrastre(null);
+    autoScroll.current = 0;
+    ultimoSoltar.current = Date.now();
+    if (!a || !a.sobre) return;
+    const destino = a.sobre === SIN_ASIGNAR ? '' : a.sobre;
+    if (destino === (operarioDe(a.servicio) || '')) return;
+    const op = operarios.find(o => o.id === destino);
+    setReasignados(r => ({ ...r, [a.servicio.id]: destino }));
+    setAviso(op ? `${a.servicio.cliente_nombre} → ${nombreOp(op)}` : `${a.servicio.cliente_nombre} quedó sin asignar`);
+    window.setTimeout(() => setAviso(''), 2200);
+    try {
+      await updateServicioOperario(a.servicio.id, destino, op ? nombreOp(op) : '');
+    } catch {
+      setAviso('No se pudo guardar el cambio. Revisa tu conexión.');
+    }
+  };
+
+  // Mientras se arrastra: seguir el dedo/ratón y bloquear el desplazamiento de la página
+  useEffect(() => {
+    if (!arrastre) return;
+    const tm = (e: TouchEvent) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      if (t) mover(t.clientX, t.clientY);
+    };
+    const mm = (e: MouseEvent) => mover(e.clientX, e.clientY);
+    const fin = () => soltar();
+    document.addEventListener('touchmove', tm, { passive: false });
+    document.addEventListener('mousemove', mm);
+    document.addEventListener('touchend', fin);
+    document.addEventListener('touchcancel', fin);
+    document.addEventListener('mouseup', fin);
+    const intervalo = window.setInterval(() => {
+      if (autoScroll.current && contenedor.current) contenedor.current.scrollBy(0, autoScroll.current);
+    }, 16);
+    return () => {
+      document.removeEventListener('touchmove', tm);
+      document.removeEventListener('mousemove', mm);
+      document.removeEventListener('touchend', fin);
+      document.removeEventListener('touchcancel', fin);
+      document.removeEventListener('mouseup', fin);
+      window.clearInterval(intervalo);
+    };
+  }, [Boolean(arrastre)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cancelarPulsacion = () => {
+    if (pulsacion.current) window.clearTimeout(pulsacion.current.timer);
+    pulsacion.current = null;
+  };
+
+  const empezarPulsacion = (s: ServicioAgenda, x: number, y: number) => {
+    cancelarPulsacion();
+    const timer = window.setTimeout(() => {
+      pulsacion.current = null;
+      navigator.vibrate?.(30);
+      const a = { servicio: s, x, y, sobre: tableroEn(x, y) };
+      arrastreRef.current = a;
+      setArrastre(a);
+    }, ESPERA_PULSACION);
+    pulsacion.current = { timer, x, y, s };
+  };
+
+  const quizaCancelar = (x: number, y: number) => {
+    const p = pulsacion.current;
+    if (p && Math.hypot(x - p.x, y - p.y) > TOLERANCIA_MOVIMIENTO) cancelarPulsacion();
+  };
+
+  const tarjeta = (s: ServicioAgenda, i: number) => {
+    const levantada = arrastre?.servicio.id === s.id;
+    return (
+      <button
+        key={s.id}
+        type="button"
+        onTouchStart={e => empezarPulsacion(s, e.touches[0].clientX, e.touches[0].clientY)}
+        onTouchMove={e => quizaCancelar(e.touches[0].clientX, e.touches[0].clientY)}
+        onTouchEnd={cancelarPulsacion}
+        onMouseDown={e => e.button === 0 && empezarPulsacion(s, e.clientX, e.clientY)}
+        onMouseMove={e => quizaCancelar(e.clientX, e.clientY)}
+        onMouseUp={cancelarPulsacion}
+        onClick={() => !arrastreRef.current && Date.now() - ultimoSoltar.current > 400 && onVer(s)}
+        onContextMenu={e => e.preventDefault()}
+        className={`w-full text-left px-2 py-1 rounded-lg border text-[11px] leading-tight select-none [-webkit-touch-callout:none] transition ${
+          levantada ? 'opacity-30 border-dashed border-[#00CED1]' : 'bg-[#111418] border-[#252D38] active:bg-[#1E2530]'
+        } ${s.estado === 'COMPLETADO' ? 'opacity-60' : ''}`}
+      >
+        <span className="font-black text-[#F0F4F8]">
+          {i + 1}. {distritoCorto(s.distrito)}
+          <span className="text-emerald-400"> ({montoCorto(Number(s.precio_final) || 0)})</span>
+        </span>
+        <span className="block text-[10px] text-[#8A9BB0] truncate">
+          {horaCorta(s.hora_estimada) || s.horario} · {s.cliente_nombre}
+        </span>
+      </button>
+    );
+  };
+
+  const tablero = (clave: string, titulo: string, lista: ServicioAgenda[], color?: string, numero?: number, enFila = false) => {
+    const resaltado = arrastre?.sobre === clave && operarioDe(arrastre.servicio) !== (clave === SIN_ASIGNAR ? '' : clave);
+    const total = lista.reduce((a, s) => a + (Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0), 0);
+    return (
+      <div
+        key={clave}
+        data-tablero={clave}
+        className={`rounded-xl border p-1.5 flex flex-col min-h-0 transition ${
+          resaltado ? 'border-[#00CED1] bg-[#00CED1]/10 ring-2 ring-[#00CED1]/40' : 'border-[#252D38] bg-[#181D22]'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 px-1 pb-1">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color || '#4A5A70' }} />
+          <span className="text-xs font-black text-[#F0F4F8] truncate flex-1">
+            {numero ? `${numero}. ` : ''}{titulo}
+          </span>
+          <span className="text-[10px] font-bold text-[#8A9BB0]">{lista.length}</span>
+        </div>
+        <div className={enFila ? 'flex gap-1 overflow-x-auto [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}>
+          {lista.length ? lista.map(tarjeta) : (
+            <p className={`text-[10px] text-[#4A5A70] text-center ${enFila ? 'py-1.5 w-full' : 'py-3'}`}>{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
+          )}
+        </div>
+        {total > 0 && !enFila && <p className="text-[10px] font-black text-emerald-400 text-right px-1 pt-1">S/ {formatMontoSoles(total)}</p>}
+      </div>
+    );
+  };
+
+  const fechaBonita = new Date(fecha + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'short' });
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#0A0E11] flex flex-col">
+      {/* Cabecera */}
+      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[#252D38]">
+        <button onClick={() => onCambiarDia(-1)} className="w-8 h-8 rounded-lg bg-[#181D22] border border-[#2E3847] flex items-center justify-center text-[#F0F4F8] cursor-pointer" aria-label="Día anterior">
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div className="flex-1 text-center">
+          <p className="text-xs font-black text-[#F0F4F8] capitalize">{fecha === getTodayKey() ? `Hoy · ${fechaBonita}` : fechaBonita}</p>
+          <p className="text-[10px] text-[#8A9BB0] flex items-center justify-center gap-1">
+            <Move className="w-3 h-3" /> Mantén pulsado y arrastra para reasignar
+          </p>
+        </div>
+        <button onClick={() => onCambiarDia(1)} className="w-8 h-8 rounded-lg bg-[#181D22] border border-[#2E3847] flex items-center justify-center text-[#F0F4F8] cursor-pointer" aria-label="Día siguiente">
+          <ChevronRight className="w-4 h-4" />
+        </button>
+        <button onClick={onClose} className="w-8 h-8 rounded-lg bg-[#181D22] border border-[#2E3847] flex items-center justify-center text-[#F0F4F8] cursor-pointer" aria-label="Cerrar tablero">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div ref={contenedor} className={`flex-1 overflow-y-auto p-2 space-y-2 ${arrastre ? 'touch-none' : ''}`}>
+        {/* Servicios sin operario: se arrastran desde aquí a un tablero */}
+        {/* Siempre a la vista (fijo) para no mover los tableros mientras se arrastra */}
+        {tablero(SIN_ASIGNAR, 'Sin asignar', sinAsignar, '#f59e0b', undefined, true)}
+
+        {tableros.length === 0 ? (
+          <div className="text-center text-xs text-[#8A9BB0] py-10 flex flex-col items-center gap-2">
+            <UserX className="w-6 h-6" /> No hay operarios activos.
+          </div>
+        ) : (
+          // 2 columnas en el celular (4 filas = 8 tableros a la vista), más en pantallas grandes
+          <div
+            className="grid grid-cols-2 md:grid-cols-4 gap-2 auto-rows-[var(--fila)] md:auto-rows-[calc(var(--fila)*2)]"
+            style={{ ['--fila' as string]: 'calc((100dvh - 10.5rem) / 4)' }}
+          >
+            {tableros.map((o, i) => tablero(o.id, nombreOp(o), porTablero.get(o.id) || [], o.color, i + 1))}
+          </div>
+        )}
+      </div>
+
+      {/* Tarjeta que sigue al dedo */}
+      {arrastre && (
+        <div
+          className="fixed z-[60] pointer-events-none px-2.5 py-1.5 rounded-lg bg-[#00CED1] text-slate-950 text-[11px] font-black shadow-xl shadow-black/50 -translate-x-1/2 -translate-y-[130%] whitespace-nowrap"
+          style={{ left: arrastre.x, top: arrastre.y }}
+        >
+          {distritoCorto(arrastre.servicio.distrito)} ({montoCorto(Number(arrastre.servicio.precio_final) || 0)}) ·{' '}
+          {horaCorta(arrastre.servicio.hora_estimada)}
+        </div>
+      )}
+
+      {aviso && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-xl bg-[#181D22] border border-[#00CED1]/50 text-xs font-bold text-[#F0F4F8] shadow-lg">
+          {aviso}
+        </div>
+      )}
+    </div>
+  );
+};

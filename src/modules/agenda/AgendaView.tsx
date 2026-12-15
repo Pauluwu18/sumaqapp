@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
-  Sun, Sunset, Clock, Zap, MapPin 
+  Sun, Sunset, Clock, Zap, MapPin, LayoutGrid 
 } from 'lucide-react';
 import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
 import { 
@@ -20,6 +20,7 @@ import { AgendaTableRow } from './AgendaTableRow';
 import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
+import { TableroOperarios } from './TableroOperarios';
 import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
 import { getTodayKey, formatMontoSoles, TURNOS } from '../../utils/businessRules';
@@ -54,6 +55,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const { catalogo: etiquetasCatalogo, asignaciones, etiquetasDe } = useEtiquetas();
   const [filtroEtiqueta, setFiltroEtiqueta] = useState<string>('todas'); // 'todas' | 'sin' | id
   const [rapida, setRapida] = useState(false);
+  const [tablero, setTablero] = useState(false);
   const [viendo, setViendo] = useState<ServicioAgenda | null>(null);
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
@@ -301,6 +303,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <span className="hidden sm:inline">Exportar Excel</span>
             </button>
 
+            <button
+              onClick={() => setTablero(true)}
+              className="px-3 py-2 rounded-xl bg-[#181D22] hover:bg-[#252D38] border border-[#2E3847] flex items-center gap-1.5 text-[#F0F4F8] text-xs font-black transition cursor-pointer"
+              title="Modo tablero: rutas de cada operario del día"
+              aria-label="Modo tablero"
+            >
+              <LayoutGrid className="w-4 h-4 text-[#00CED1]" />
+              <span className="hidden sm:inline">Tablero</span>
+            </button>
+
             {onAgendaRapida && (
               <button
                 onClick={() => setRapida(true)}
@@ -470,6 +482,17 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
       {rapida && onAgendaRapida && (
         <AgendaRapidaModal onClose={() => setRapida(false)} onContinuar={(b) => { setRapida(false); onAgendaRapida(b); }} />
+      )}
+
+      {tablero && (
+        <TableroOperarios
+          fecha={fecha}
+          servicios={servicios}
+          operarios={operarios}
+          onCambiarDia={cambiarDia}
+          onVer={svc => setViendo(svc)}
+          onClose={() => setTablero(false)}
+        />
       )}
 
       {viendo && (
