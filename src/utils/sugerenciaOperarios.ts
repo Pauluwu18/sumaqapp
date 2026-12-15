@@ -254,3 +254,9 @@ export const sugerirOperarios = (
     return a.serviciosDelDia - z.serviciosDelDia;
   });
 };
+
+/** Km aproximados de recorrido entre dos servicios (por coordenadas exactas o centro del distrito). */
+export const kmEntreServicios = (
+  a: { distrito: string; link_maps?: string; lat?: number; lng?: number },
+  b: { distrito: string; link_maps?: string; lat?: number; lng?: number }
+): number | null => tramo(punto(a), punto(b))?.km ?? null;

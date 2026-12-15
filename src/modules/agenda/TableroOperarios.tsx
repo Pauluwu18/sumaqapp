@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Move, UserX } from 'lucide-react';
 import type { Operario, ServicioAgenda } from '../../types';
-import { updateServicioOperario } from '../../integrations/supabase-main/services';
+import { updateServicioOperario, updateServicio } from '../../integrations/supabase-main/services';
+import { calcularAlertas, ESTADO_INFO, siguienteEstado } from '../../utils/estadoAgenda';
+import type { EstadoServicio } from '../../types';
 import { ordenTurno, formatMontoSoles, getTodayKey } from '../../utils/businessRules';
 
 // =========================================================================
@@ -66,6 +68,7 @@ interface Arrastre {
 export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios, onCambiarDia, onVer, onClose }) => {
   // Cambios hechos aquí se ven al instante (la agenda se refresca sola después)
   const [reasignados, setReasignados] = useState<Record<string, string>>({});
+  const [estados, setEstados] = useState<Record<string, EstadoServicio>>({});
   const [arrastre, setArrastre] = useState<Arrastre | null>(null);
   const [aviso, setAviso] = useState('');
   const arrastreRef = useRef<Arrastre | null>(null);
@@ -74,9 +77,27 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   const autoScroll = useRef<number>(0);
   const ultimoSoltar = useRef<number>(0);
 
-  useEffect(() => setReasignados({}), [fecha]);
+  useEffect(() => { setReasignados({}); setEstados({}); }, [fecha]);
 
-  const activos = useMemo(() => servicios.filter(s => s.estado !== 'CANCELADO'), [servicios]);
+  // Servicios del día con los cambios hechos aquí (operario y estado) ya aplicados
+  const activos = useMemo(
+    () =>
+      servicios
+        .filter(s => s.estado !== 'CANCELADO')
+        .map(s => {
+          const op = s.id in reasignados ? reasignados[s.id] : null;
+          const est = estados[s.id];
+          return op === null && !est ? s : { ...s, ...(op !== null ? { operario_ids: op ? [op] : [], operario_id: op || undefined } : {}), ...(est ? { estado: est } : {}) };
+        }),
+    [servicios, reasignados, estados]
+  );
+  const alertas = useMemo(() => calcularAlertas(activos, operarios), [activos, operarios]);
+
+  const cambiarEstado = (s: ServicioAgenda) => {
+    const nuevo = siguienteEstado(s.estado);
+    setEstados(e => ({ ...e, [s.id]: nuevo }));
+    updateServicio(s.id, { estado: nuevo }).catch(() => setAviso('No se pudo guardar el estado. Revisa tu conexión.'));
+  };
   const operarioDe = (s: ServicioAgenda) => (s.id in reasignados ? reasignados[s.id] : idOperarioDe(s));
 
   const porTablero = useMemo(() => {
@@ -205,6 +226,10 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
 
   const tarjeta = (s: ServicioAgenda, i: number) => {
     const levantada = arrastre?.servicio.id === s.id;
+    const info = ESTADO_INFO[s.estado] || ESTADO_INFO.PENDIENTE;
+    const susAlertas = alertas[s.id] || [];
+    const choque = susAlertas.some(a => a.tipo === 'choque');
+    const parar = (e: React.SyntheticEvent) => e.stopPropagation();
     return (
       <button
         key={s.id}
@@ -217,10 +242,13 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         onMouseUp={cancelarPulsacion}
         onClick={() => !arrastreRef.current && Date.now() - ultimoSoltar.current > 400 && onVer(s)}
         onContextMenu={e => e.preventDefault()}
+        style={{ borderLeftWidth: 3, borderLeftColor: choque ? '#ef4444' : info.color }}
         className={`w-full text-left px-2 py-1 rounded-lg border text-[11px] leading-tight select-none [-webkit-touch-callout:none] transition ${
-          levantada ? 'opacity-30 border-dashed border-[#00CED1]' : 'bg-[#111418] border-[#252D38] active:bg-[#1E2530]'
+          levantada ? 'opacity-30 border-dashed border-[#00CED1]' : choque ? 'bg-red-950/30 border-red-900' : 'bg-[#111418] border-[#252D38] active:bg-[#1E2530]'
         } ${s.estado === 'COMPLETADO' ? 'opacity-60' : ''}`}
       >
+        <span className="flex items-start gap-1">
+        <span className="flex-1 min-w-0">
         <span className="font-black text-[#F0F4F8]">
           {i + 1}. {distritoCorto(s.distrito)}
           <span className="text-emerald-400"> ({montoCorto(Number(s.precio_final) || 0)})</span>
@@ -228,6 +256,26 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         <span className="block text-[10px] text-[#8A9BB0] truncate">
           {horaCorta(s.hora_estimada) || s.horario} · {s.cliente_nombre}
         </span>
+        </span>
+        {/* Estado: tocar el punto cambia Pendiente → En camino → Terminado */}
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label={`Estado: ${info.etiqueta}. Toca para cambiar`}
+          title={info.etiqueta}
+          onTouchStart={parar}
+          onMouseDown={parar}
+          onClick={e => { e.stopPropagation(); cambiarEstado(s); }}
+          className="shrink-0 -m-1 p-1.5 cursor-pointer"
+        >
+          <i className="block w-3 h-3 rounded-full border-2" style={{ borderColor: info.color, background: s.estado === 'PENDIENTE' ? 'transparent' : info.color }} />
+        </span>
+        </span>
+        {susAlertas.map((a, k) => (
+          <span key={k} className={`block text-[9.5px] font-bold leading-tight mt-0.5 ${a.tipo === 'choque' ? 'text-red-400' : 'text-amber-400'}`}>
+            ⚠️ {a.tipo === 'choque' ? 'Choque de turno' : a.texto.replace('Salto largo: ', 'Lejos: ')}
+          </span>
+        ))}
       </button>
     );
   };
@@ -248,6 +296,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           <span className="text-xs font-black text-[#F0F4F8] truncate flex-1">
             {numero ? `${numero}. ` : ''}{titulo}
           </span>
+          {lista.some(x => alertas[x.id]?.length) && <span className="text-[10px]" title="Revisa las alertas de esta ruta">⚠️</span>}
           <span className="text-[10px] font-bold text-[#8A9BB0]">{lista.length}</span>
         </div>
         <div className={enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}>
@@ -272,7 +321,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         <div className="flex-1 text-center">
           <p className="text-xs font-black text-[#F0F4F8] capitalize">{fecha === getTodayKey() ? `Hoy · ${fechaBonita}` : fechaBonita}</p>
           <p className="text-[10px] text-[#8A9BB0] flex items-center justify-center gap-1">
-            <Move className="w-3 h-3" /> Mantén pulsado y arrastra para reasignar
+            <Move className="w-3 h-3" /> Arrastra: reasignar · Punto: estado
           </p>
         </div>
         <button onClick={() => onCambiarDia(1)} className="w-8 h-8 rounded-lg bg-[#181D22] border border-[#2E3847] flex items-center justify-center text-[#F0F4F8] cursor-pointer" aria-label="Día siguiente">

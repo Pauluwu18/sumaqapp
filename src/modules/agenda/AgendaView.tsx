@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
@@ -21,6 +21,7 @@ import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import { TableroOperarios } from './TableroOperarios';
+import { calcularAlertas } from '../../utils/estadoAgenda';
 import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
 import { getTodayKey, formatMontoSoles, TURNOS } from '../../utils/businessRules';
@@ -109,6 +110,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       cargarDatos(fecha, true);
     }
   };
+
+  // Choques de turno y saltos largos en la ruta de cada operario (se revisa todo el día)
+  const alertas = useMemo(() => calcularAlertas(servicios, operarios), [servicios, operarios]);
 
   // Conteo por turnos para las pestañas superiores (respeta el filtro de distrito)
   const delDistrito = (s: ServicioAgenda) => !filtroDistrito || s.distrito === filtroDistrito;
@@ -474,6 +478,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 etiquetas={etiquetasDe(svc.id)}
                 onEtiquetar={setEtiquetando}
                 onVer={setViendo}
+                alertas={alertas[svc.id]}
               />
             ))
           )}

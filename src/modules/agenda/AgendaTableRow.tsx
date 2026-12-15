@@ -7,8 +7,10 @@ import { ServicioAgenda, Operario, Vehiculo } from '../../types';
 import { 
   updateServicioOperario, 
   updateServicioMovilidad, 
-  updateServicioMontoExtra 
+  updateServicioMontoExtra,
+  updateServicio
 } from '../../integrations/supabase-main/services';
+import { ESTADO_INFO, siguienteEstado, type AlertaServicio } from '../../utils/estadoAgenda';
 import { formatMontoSoles } from '../../utils/businessRules';
 import type { Etiqueta } from '../../integrations/supabase-main/etiquetas';
 
@@ -34,6 +36,8 @@ interface AgendaTableRowProps {
   onEtiquetar?: (svc: ServicioAgenda) => void;
   /** Tocar la tarjeta abre la ventana con todo el detalle */
   onVer?: (svc: ServicioAgenda) => void;
+  /** Choques de turno o saltos largos en la ruta del operario */
+  alertas?: AlertaServicio[];
 }
 
 export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
@@ -55,7 +59,8 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   isDragOverTarget,
   etiquetas = [],
   onEtiquetar,
-  onVer
+  onVer,
+  alertas = []
 }) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const [modalExtra, setModalExtra] = useState(false);
@@ -141,6 +146,32 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   };
 
   const isCancelado = servicio.estado === 'CANCELADO';
+  const estadoInfo = ESTADO_INFO[servicio.estado] || ESTADO_INFO.PENDIENTE;
+  const cambiarEstado = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!isCancelado) updateServicio(servicio.id, { estado: siguienteEstado(servicio.estado) });
+  };
+  const botonEstado = (compacto: boolean) => (
+    <button
+      type="button"
+      onClick={cambiarEstado}
+      disabled={isCancelado}
+      title={`${estadoInfo.etiqueta} · toca para cambiar`}
+      aria-label={`Estado: ${estadoInfo.etiqueta}. Toca para cambiar`}
+      className={`shrink-0 inline-flex items-center gap-1 rounded-full border font-black cursor-pointer ${compacto ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}
+      style={{ color: estadoInfo.color, borderColor: `${estadoInfo.color}66`, background: `${estadoInfo.color}1a` }}
+    >
+      <i className="w-1.5 h-1.5 rounded-full" style={{ background: estadoInfo.color }} />
+      {estadoInfo.etiqueta}
+    </button>
+  );
+  const lineaAlertas = alertas.length > 0 && (
+    <div className="mt-1 space-y-0.5">
+      {alertas.map((a, i) => (
+        <p key={i} className={`text-[10px] font-bold leading-tight ${a.tipo === 'choque' ? 'text-red-400' : 'text-amber-400'}`}>⚠️ {a.texto}</p>
+      ))}
+    </div>
+  );
 
   return (
     <div
@@ -164,7 +195,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           lpDisparado.current = false;
         }
       }}
-      style={{ WebkitTouchCallout: 'none' } as React.CSSProperties}
+      style={{ WebkitTouchCallout: 'none', borderLeftWidth: 3, borderLeftColor: alertas.some(a => a.tipo === 'choque') ? '#ef4444' : estadoInfo.color } as React.CSSProperties}
       onDragOver={(e) => onDragOver(e, index)}
       onDrop={(e) => onDrop(e, index)}
       className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl px-2.5 py-1.5 lg:px-4 lg:py-3 transition-all ${
@@ -199,6 +230,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2 leading-tight">
             <span className="flex items-center gap-1.5 min-w-0">
+              {botonEstado(true)}
               <span className="font-extrabold text-[#F0F4F8] text-[12.5px] uppercase tracking-tight truncate">{servicio.cliente_nombre}</span>
               {etiquetas.slice(0, 3).map(et => (
                 <i key={et.id} title={et.nombre} className="w-2 h-2 rounded-full shrink-0" style={{ background: et.color }} />
@@ -219,6 +251,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               <span className="font-bold uppercase text-amber-300/90">{movilidadActual}</span>
             </span>
           </div>
+          {lineaAlertas}
         </div>
       </div>
 
@@ -255,6 +288,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           {/* 1. CLIENTE */}
           <div className="min-w-[170px] sm:min-w-[190px] max-w-[240px] space-y-1 shrink-0">
             <div className="flex items-center gap-1.5 flex-wrap">
+              {botonEstado(false)}
               <span className="font-extrabold text-[#F0F4F8] text-xs uppercase tracking-tight truncate">
                 {servicio.cliente_nombre}
               </span>
@@ -297,6 +331,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
                 {servicio.comentarios}
               </p>
             )}
+            {lineaAlertas}
           </div>
 
           {/* 2. DIRECCIÓN */}
