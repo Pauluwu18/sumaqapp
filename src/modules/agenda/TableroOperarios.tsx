@@ -17,6 +17,8 @@ interface Props {
   operarios: Operario[];
   onCambiarDia: (offset: number) => void;
   onVer: (s: ServicioAgenda) => void;
+  /** Taxi registrado en Caja por servicio */
+  taxis?: Record<string, number>;
   onClose: () => void;
 }
 
@@ -65,7 +67,7 @@ interface Arrastre {
   sobre: string | null; // tablero bajo el dedo
 }
 
-export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios, onCambiarDia, onVer, onClose }) => {
+export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios, onCambiarDia, onVer, taxis = {}, onClose }) => {
   // Cambios hechos aquí se ven al instante (la agenda se refresca sola después)
   const [reasignados, setReasignados] = useState<Record<string, string>>({});
   const [estados, setEstados] = useState<Record<string, EstadoServicio>>({});
@@ -254,7 +256,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           <span className="text-emerald-400"> ({montoCorto(Number(s.precio_final) || 0)})</span>
         </span>
         <span className="block text-[10px] text-[#8A9BB0] truncate">
-          {horaCorta(s.hora_estimada) || s.horario} · {s.cliente_nombre}
+          {horaCorta(s.hora_estimada) || s.horario}{taxis[s.id] ? <b className="text-amber-400"> · 🚕{montoCorto(taxis[s.id])}</b> : ''} · {s.cliente_nombre}
         </span>
         </span>
         {/* Estado: tocar el punto cambia Pendiente → En camino → Terminado */}
@@ -304,7 +306,15 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
             <p className={`text-[10px] text-[#4A5A70] text-center ${enFila ? 'py-1.5 w-full' : 'py-3'}`}>{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
           )}
         </div>
-        {total > 0 && !enFila && <p className="text-[10px] font-black text-emerald-400 text-right px-1 pt-1">S/ {formatMontoSoles(total)}</p>}
+        {total > 0 && !enFila && (
+          <p className="text-[10px] font-black text-right px-1 pt-1 flex justify-end gap-2">
+            {(() => {
+              const t = lista.reduce((a, x) => a + (taxis[x.id] || 0), 0);
+              return t > 0 ? <span className="text-amber-400">🚕 {montoCorto(t)}</span> : null;
+            })()}
+            <span className="text-emerald-400">S/ {formatMontoSoles(total)}</span>
+          </p>
+        )}
       </div>
     );
   };

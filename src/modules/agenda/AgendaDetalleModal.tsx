@@ -16,12 +16,15 @@ interface Props {
   onShare: (s: ServicioAgenda) => void;
   onEtiquetar: (s: ServicioAgenda) => void;
   onCancel: (id: string, cliente: string) => void;
+  /** Taxi ya registrado en Caja para este servicio y acción para registrar uno */
+  taxi?: number;
+  onTaxi?: (s: ServicioAgenda) => void;
 }
 
 const nombreOp = (o: Operario) => o.nombre_completo || `${o.nombres} ${o.apellidos || ''}`.trim();
 
 /** Ventana flotante con toda la información del servicio y quiénes irán. Se abre al tocar la tarjeta. */
-export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisponibles, vehiculosDisponibles, etiquetas, onClose, onEdit, onShare, onEtiquetar, onCancel }) => {
+export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisponibles, vehiculosDisponibles, etiquetas, onClose, onEdit, onShare, onEtiquetar, onCancel, taxi = 0, onTaxi }) => {
   const [opSel, setOpSel] = useState<string | null>(null); // null = sin cambios en esta ventana
   const [vanSel, setVanSel] = useState<string | null>(null);
   const [extra, setExtra] = useState(s.monto_extra ? String(s.monto_extra) : '');
@@ -164,6 +167,16 @@ export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisp
             ))}
             <button type="button" onClick={() => onEtiquetar(s)} className="px-2.5 py-0.5 rounded-full border border-dashed border-[#2E3847] text-[10px] font-bold text-[#00CED1] cursor-pointer">+ Etiqueta</button>
           </div>
+
+          {onTaxi && (
+            <button
+              type="button"
+              onClick={() => onTaxi(s)}
+              className="w-full py-2.5 rounded-xl bg-amber-950/40 border border-amber-800 text-amber-300 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Car className="w-4 h-4" /> {taxi > 0 ? `Taxi: S/ ${formatMontoSoles(taxi)} · registrar otro` : 'Registrar taxi'}
+            </button>
+          )}
 
           <div className="grid grid-cols-3 gap-2 pt-1">
             <button type="button" onClick={() => { onClose(); onEdit(s); }} className="py-2.5 rounded-xl bg-[#1E2530] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"><Edit3 className="w-4 h-4" /> Editar</button>

@@ -38,6 +38,8 @@ interface AgendaTableRowProps {
   onVer?: (svc: ServicioAgenda) => void;
   /** Choques de turno o saltos largos en la ruta del operario */
   alertas?: AlertaServicio[];
+  /** Taxi registrado en Caja para este servicio */
+  taxi?: number;
 }
 
 export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
@@ -60,7 +62,8 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   etiquetas = [],
   onEtiquetar,
   onVer,
-  alertas = []
+  alertas = [],
+  taxi = 0
 }) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const [modalExtra, setModalExtra] = useState(false);
@@ -249,6 +252,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               </span>
               <span className="text-[#4A5A70]">·</span>
               <span className="font-bold uppercase text-amber-300/90">{movilidadActual}</span>
+              {taxi > 0 && <span className="font-black text-amber-400" title="Taxi registrado en Caja">🚕{formatMontoSoles(taxi).replace(/\.00$/, '')}</span>}
             </span>
           </div>
           {lineaAlertas}
@@ -331,6 +335,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
                 {servicio.comentarios}
               </p>
             )}
+            {taxi > 0 && <p className="text-[10px] font-black text-amber-400">🚕 Taxi S/ {formatMontoSoles(taxi)}</p>}
             {lineaAlertas}
           </div>
 

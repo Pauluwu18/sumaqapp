@@ -22,6 +22,9 @@ import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import { TableroOperarios } from './TableroOperarios';
 import { calcularAlertas } from '../../utils/estadoAgenda';
+import { GastoTaxiModal } from './GastoTaxiModal';
+import { taxisPorServicio } from '../../utils/taxiServicio';
+import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../../integrations/supabase-main/caja';
 import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
 import { getTodayKey, formatMontoSoles, TURNOS } from '../../utils/businessRules';
@@ -57,6 +60,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [filtroEtiqueta, setFiltroEtiqueta] = useState<string>('todas'); // 'todas' | 'sin' | id
   const [rapida, setRapida] = useState(false);
   const [tablero, setTablero] = useState(false);
+  const [taxiPara, setTaxiPara] = useState<ServicioAgenda | null>(null);
   const [viendo, setViendo] = useState<ServicioAgenda | null>(null);
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
@@ -110,6 +114,18 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       cargarDatos(fecha, true);
     }
   };
+
+  // Gastos de taxi del día (Caja, categoría Taxis) para mostrarlos en cada servicio
+  const [movimientos, setMovimientos] = useState<MovimientoCaja[]>(() => getMovimientosCacheados(fecha));
+  useEffect(() => {
+    let vigente = true;
+    const cargar = () => fetchMovimientos(fecha).then(l => { if (vigente) setMovimientos(l); }).catch(() => {});
+    setMovimientos(getMovimientosCacheados(fecha));
+    cargar();
+    const quitar = suscribirCaja(cargar);
+    return () => { vigente = false; quitar(); };
+  }, [fecha]);
+  const taxis = useMemo(() => taxisPorServicio(servicios, operarios, movimientos), [servicios, operarios, movimientos]);
 
   // Choques de turno y saltos largos en la ruta de cada operario (se revisa todo el día)
   const alertas = useMemo(() => calcularAlertas(servicios, operarios), [servicios, operarios]);
@@ -479,6 +495,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 onEtiquetar={setEtiquetando}
                 onVer={setViendo}
                 alertas={alertas[svc.id]}
+                taxi={taxis[svc.id]}
               />
             ))
           )}
@@ -496,6 +513,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           operarios={operarios}
           onCambiarDia={cambiarDia}
           onVer={svc => setViendo(svc)}
+          taxis={taxis}
           onClose={() => setTablero(false)}
         />
       )}
@@ -511,6 +529,22 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           onEdit={onEditService}
           onShare={onShareService}
           onEtiquetar={svc => setEtiquetando(svc)}
+          taxi={taxis[viendo.id] || 0}
+          onTaxi={svc => setTaxiPara(svc)}
+        />
+      )}
+
+      {taxiPara && (
+        <GastoTaxiModal
+          servicio={servicios.find(x => x.id === taxiPara.id) || taxiPara}
+          serviciosDelDia={servicios}
+          operarios={operarios}
+          yaRegistrado={taxis[taxiPara.id] || 0}
+          onClose={() => setTaxiPara(null)}
+          onGuardado={mov => {
+            setTaxiPara(null);
+            setMovimientos(l => [...l.filter(m => m.id !== mov.id), mov]);
+          }}
         />
       )}
 
