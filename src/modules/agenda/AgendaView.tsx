@@ -21,7 +21,7 @@ import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import { TableroOperarios } from './TableroOperarios';
-import { calcularAlertas } from '../../utils/estadoAgenda';
+import { calcularAlertas, EVENTO_AVISO } from '../../utils/estadoAgenda';
 import { GastoTaxiModal } from './GastoTaxiModal';
 import { taxisPorServicio } from '../../utils/taxiServicio';
 import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../../integrations/supabase-main/caja';
@@ -61,6 +61,19 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [rapida, setRapida] = useState(false);
   const [tablero, setTablero] = useState(false);
   const [taxiPara, setTaxiPara] = useState<ServicioAgenda | null>(null);
+
+  // Avisos cortos (ej. al terminar un servicio: ingreso a Caja y puntos del operario)
+  const [aviso, setAviso] = useState('');
+  useEffect(() => {
+    let t = 0;
+    const mostrar = (e: Event) => {
+      setAviso(String((e as CustomEvent).detail || ''));
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setAviso(''), 3500);
+    };
+    window.addEventListener(EVENTO_AVISO, mostrar);
+    return () => { window.removeEventListener(EVENTO_AVISO, mostrar); window.clearTimeout(t); };
+  }, []);
   const [viendo, setViendo] = useState<ServicioAgenda | null>(null);
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
@@ -496,6 +509,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 onVer={setViendo}
                 alertas={alertas[svc.id]}
                 taxi={taxis[svc.id]}
+                serviciosDelDia={servicios}
               />
             ))
           )}
@@ -532,6 +546,12 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           taxi={taxis[viendo.id] || 0}
           onTaxi={svc => setTaxiPara(svc)}
         />
+      )}
+
+      {aviso && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-2rem)] max-w-sm px-4 py-2.5 rounded-xl bg-[#181D22] border border-emerald-700 text-xs font-bold text-[#F0F4F8] shadow-xl text-center">
+          {aviso}
+        </div>
       )}
 
       {taxiPara && (

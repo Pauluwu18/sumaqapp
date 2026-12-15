@@ -18,6 +18,7 @@ import { exportarCajaExcel } from './CajaExcel';
 import { descargarReporteSemanal, lunesDeSemana } from './ReporteSemanal';
 import type { FiltroEstados } from './reporteSemanalCore';
 import { useEsEscritorio } from '../../utils/useMediaQuery';
+import { SueldosSemana } from './SueldosSemana';
 
 interface CajaViewProps {
   usuario: string;
@@ -664,6 +665,9 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
           <span className="text-[10px] text-[#8A9BB0]">{totales.saldo > 0 ? 'Superávit' : totales.saldo < 0 ? 'Déficit' : 'Equilibrado'}</span>
         </div>
       </div>
+
+      {/* Puntos de los servicios terminados → sueldo de cada operario */}
+      <SueldosSemana fecha={fecha} />
 
       {/* Registro: en el celular va en la página; en PC, en una ventana flotante */}
       {esPC ? (

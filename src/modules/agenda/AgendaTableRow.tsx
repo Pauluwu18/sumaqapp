@@ -7,10 +7,9 @@ import { ServicioAgenda, Operario, Vehiculo } from '../../types';
 import { 
   updateServicioOperario, 
   updateServicioMovilidad, 
-  updateServicioMontoExtra,
-  updateServicio
+  updateServicioMontoExtra
 } from '../../integrations/supabase-main/services';
-import { ESTADO_INFO, siguienteEstado, type AlertaServicio } from '../../utils/estadoAgenda';
+import { ESTADO_INFO, siguienteEstado, aplicarEstado, type AlertaServicio } from '../../utils/estadoAgenda';
 import { formatMontoSoles } from '../../utils/businessRules';
 import type { Etiqueta } from '../../integrations/supabase-main/etiquetas';
 
@@ -40,6 +39,8 @@ interface AgendaTableRowProps {
   alertas?: AlertaServicio[];
   /** Taxi registrado en Caja para este servicio */
   taxi?: number;
+  /** Servicios del día (para el número de servicio del operario al registrar el ingreso) */
+  serviciosDelDia?: ServicioAgenda[];
 }
 
 export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
@@ -63,7 +64,8 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   onEtiquetar,
   onVer,
   alertas = [],
-  taxi = 0
+  taxi = 0,
+  serviciosDelDia = []
 }) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const [modalExtra, setModalExtra] = useState(false);
@@ -149,10 +151,17 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   };
 
   const isCancelado = servicio.estado === 'CANCELADO';
-  const estadoInfo = ESTADO_INFO[servicio.estado] || ESTADO_INFO.PENDIENTE;
+  // El estado cambia al instante en pantalla; el guardado sigue en segundo plano
+  const [estadoLocal, setEstadoLocal] = useState<ServicioAgenda['estado'] | null>(null);
+  const estado = estadoLocal ?? servicio.estado;
+  React.useEffect(() => setEstadoLocal(null), [servicio.estado]);
+  const estadoInfo = ESTADO_INFO[estado] || ESTADO_INFO.PENDIENTE;
   const cambiarEstado = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isCancelado) updateServicio(servicio.id, { estado: siguienteEstado(servicio.estado) });
+    if (isCancelado) return;
+    const nuevo = siguienteEstado(estado);
+    setEstadoLocal(nuevo);
+    aplicarEstado({ ...servicio, estado }, nuevo, operariosDisponibles, serviciosDelDia).catch(() => setEstadoLocal(null));
   };
   const botonEstado = (compacto: boolean) => (
     <button

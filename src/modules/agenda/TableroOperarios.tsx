@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Move, UserX } from 'lucide-react';
 import type { Operario, ServicioAgenda } from '../../types';
-import { updateServicioOperario, updateServicio } from '../../integrations/supabase-main/services';
-import { calcularAlertas, ESTADO_INFO, siguienteEstado } from '../../utils/estadoAgenda';
+import { updateServicioOperario } from '../../integrations/supabase-main/services';
+import { calcularAlertas, ESTADO_INFO, siguienteEstado, aplicarEstado } from '../../utils/estadoAgenda';
 import type { EstadoServicio } from '../../types';
 import { ordenTurno, formatMontoSoles, getTodayKey } from '../../utils/businessRules';
 
@@ -98,7 +98,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   const cambiarEstado = (s: ServicioAgenda) => {
     const nuevo = siguienteEstado(s.estado);
     setEstados(e => ({ ...e, [s.id]: nuevo }));
-    updateServicio(s.id, { estado: nuevo }).catch(() => setAviso('No se pudo guardar el estado. Revisa tu conexión.'));
+    aplicarEstado(s, nuevo, operarios, activos).catch(() => setAviso('No se pudo guardar el estado. Revisa tu conexión.'));
   };
   const operarioDe = (s: ServicioAgenda) => (s.id in reasignados ? reasignados[s.id] : idOperarioDe(s));
 

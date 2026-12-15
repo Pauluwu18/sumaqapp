@@ -1,6 +1,10 @@
 import type { EstadoServicio, Operario, ServicioAgenda } from '../types';
 import { ordenTurno } from './businessRules';
 import { kmEntreServicios } from './sugerenciaOperarios';
+import { nroServicioDelOperario } from './taxiServicio';
+import { puntosDeServicio } from './puntos';
+import { updateServicio, getCatalogoPersonalizado, getPagoPorPunto } from '../integrations/supabase-main/services';
+import { guardarMovimiento, eliminarMovimiento, horaLocalAhora, type MovimientoCaja } from '../integrations/supabase-main/caja';
 
 // =========================================================================
 // ESTADO DE CADA SERVICIO Y ALERTAS DE LA RUTA (tablero y lista de agenda)
@@ -72,4 +76,92 @@ export const calcularAlertas = (servicios: ServicioAgenda[], operarios: Operario
     }
   }
   return alertas;
+};
+
+// =========================================================================
+// AL TERMINAR UN SERVICIO: ingreso a Caja + puntos del operario
+// =========================================================================
+
+/** Aviso corto para mostrar en pantalla (lo escucha la agenda) */
+export const EVENTO_AVISO = 'sumaq-aviso';
+const avisar = (texto: string) => window.dispatchEvent(new CustomEvent(EVENTO_AVISO, { detail: texto }));
+
+const ORDINALES = ['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'];
+
+/** Id fijo del ingreso de cada servicio: si se marca "terminado" dos veces, no se duplica en Caja */
+export const idIngresoDeServicio = (servicioId: string) => `ing-${servicioId}`;
+
+/**
+ * Cambia el estado del servicio. Al pasar a TERMINADO:
+ *  - registra el ingreso en Caja (precio + extra, con el operario y el método de pago)
+ *  - avisa los puntos que gana el operario (para su sueldo: puntos × pago por punto)
+ * Si se desmarca un servicio terminado, se quita su ingreso de Caja.
+ */
+export const aplicarEstado = async (
+  s: ServicioAgenda,
+  nuevo: EstadoServicio,
+  operarios: Operario[],
+  serviciosDelDia: ServicioAgenda[]
+): Promise<void> => {
+  const antes = s.estado;
+  // El estado y la Caja se guardan a la vez (cada uno ya guarda primero en el teléfono)
+  const guardandoEstado = updateServicio(s.id, { estado: nuevo });
+
+  const opId = idsDe(s)[0] || '';
+  const op = operarios.find(o => o.id === opId);
+  const nombreOp = op ? (op.nombres || op.nombre_completo || '').trim() : '';
+
+  if (nuevo === 'COMPLETADO' && antes !== 'COMPLETADO') {
+    const monto = Math.round(((Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0)) * 100) / 100;
+    const nro = opId ? nroServicioDelOperario(s, opId, serviciosDelDia) : 0;
+    const puntos = puntosDeServicio(s, getCatalogoPersonalizado());
+    const pago = getPagoPorPunto();
+    if (monto > 0) {
+      const ahora = new Date();
+      let usuario = '';
+      try {
+        usuario = JSON.parse(localStorage.getItem('sumaq_auth_user') || 'null')?.username || '';
+      } catch {
+        /* sin sesión */
+      }
+      const ordinal = nro ? `${ORDINALES[nro - 1] || `${nro}°`} servicio` : 'Servicio';
+      const mov: MovimientoCaja = {
+        id: idIngresoDeServicio(s.id),
+        fecha: s.fecha,
+        hora: horaLocalAhora(ahora),
+        tipo: 'ENTRADA',
+        monto,
+        operario: nombreOp,
+        concepto: `${ordinal} · ${s.cliente_nombre} · ${s.distrito}`,
+        metodo_pago: s.metodo_pago || 'Efectivo',
+        foto_url: '',
+        tiene_foto: false,
+        registrado_por: usuario,
+        created_at: ahora.toISOString()
+      };
+      const quien = nombreOp ? nombreOp.split(' ')[0] : 'sin operario';
+      avisar(`✅ Terminado · S/ ${monto} a Caja · +${puntos} pt${puntos === 1 ? '' : 's'} para ${quien} (S/ ${Math.round(puntos * pago * 100) / 100})`);
+      await guardarMovimiento(mov);
+    } else {
+      const quien = nombreOp ? nombreOp.split(' ')[0] : 'sin operario';
+      avisar(`✅ Terminado · +${puntos} pt${puntos === 1 ? '' : 's'} para ${quien} (S/ ${Math.round(puntos * pago * 100) / 100})`);
+    }
+  } else if (antes === 'COMPLETADO' && nuevo !== 'COMPLETADO') {
+    avisar(`Se quitó el ingreso de ${s.cliente_nombre} de Caja y sus puntos`);
+    await eliminarMovimiento({
+      id: idIngresoDeServicio(s.id),
+      fecha: s.fecha,
+      hora: '',
+      tipo: 'ENTRADA',
+      monto: 0,
+      operario: '',
+      concepto: '',
+      metodo_pago: '',
+      foto_url: '',
+      tiene_foto: false,
+      registrado_por: '',
+      created_at: ''
+    });
+  }
+  await guardandoEstado;
 };
