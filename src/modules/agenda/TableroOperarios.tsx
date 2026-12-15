@@ -92,16 +92,25 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     return mapa;
   }, [activos, operarios, reasignados]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Operarios activos; los que tienen ruta ese día van primero
-  const tableros = useMemo(
-    () =>
-      operarios
-        .filter(o => o.estado === 'ACTIVO')
+  // Orden de los tableros: los que tienen ruta van primero, pero el orden se fija al abrir el día
+  // (y al cambiar de día). Así los tableros no saltan de lugar al mover servicios entre ellos.
+  const ordenFijo = useRef<{ fecha: string; ids: string[] }>({ fecha: '', ids: [] });
+  const tableros = useMemo(() => {
+    const activosOps = operarios.filter(o => o.estado === 'ACTIVO');
+    const f = ordenFijo.current;
+    if (f.fecha !== fecha || f.ids.length === 0) {
+      f.fecha = fecha;
+      f.ids = activosOps
         .map((o, i) => ({ o, i, n: porTablero.get(o.id)?.length || 0 }))
         .sort((a, z) => (z.n > 0 ? 1 : 0) - (a.n > 0 ? 1 : 0) || a.i - z.i)
-        .map(x => x.o),
-    [operarios, porTablero]
-  );
+        .map(x => x.o.id);
+    } else {
+      // Operarios nuevos (o que se activaron) se agregan al final, sin mover a los demás
+      for (const o of activosOps) if (!f.ids.includes(o.id)) f.ids.push(o.id);
+    }
+    const porId = new Map(activosOps.map(o => [o.id, o]));
+    return f.ids.map(id => porId.get(id)).filter((o): o is Operario => Boolean(o));
+  }, [operarios, porTablero, fecha]);
   const sinAsignar = porTablero.get(SIN_ASIGNAR) || [];
 
   // ---------------------------------------------------------------------
@@ -241,7 +250,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           </span>
           <span className="text-[10px] font-bold text-[#8A9BB0]">{lista.length}</span>
         </div>
-        <div className={enFila ? 'flex gap-1 overflow-x-auto [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}>
+        <div className={enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}>
           {lista.length ? lista.map(tarjeta) : (
             <p className={`text-[10px] text-[#4A5A70] text-center ${enFila ? 'py-1.5 w-full' : 'py-3'}`}>{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
           )}
