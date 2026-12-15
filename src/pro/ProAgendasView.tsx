@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { ServicioAgenda, EstadoServicio, Cliente } from '../types';
 import {
-  fetchServiciosEnRango, fetchClientes, getClientesCacheados, updateServicio,
+  fetchServiciosEnRango, fetchClientes, getClientesCacheados,
   deleteServicioRecord, subscribeToServiciosRealtime
 } from '../integrations/supabase-main/services';
 import { exportarAgendaExcel } from '../modules/agenda/ExcelExport';
@@ -15,6 +15,8 @@ import { EtiquetasSheet } from '../modules/agenda/EtiquetasSheet';
 import { AgendaRapidaModal } from '../modules/agenda/AgendaRapidaModal';
 import type { BorradorAgenda } from '../utils/agendaRapida';
 import { useEtiquetas } from '../integrations/supabase-main/etiquetas';
+import { aplicarEstado, EVENTO_AVISO } from '../utils/estadoAgenda';
+import { getOperariosCacheados } from '../integrations/supabase-operators/operators';
 import {
   ESTADOS, EstadoBadge, StatCard, Variacion, variacion, montoServicio, soles,
   fechaLocal, sumarDias, fechaCorta
@@ -166,12 +168,20 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
   const paginaActual = Math.min(pagina, totalPaginas);
   const visibles = filtrados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
 
+  // Avisos de Caja y puntos al terminar un servicio
+  useEffect(() => {
+    const mostrar = (e: Event) => onNotify(String((e as CustomEvent).detail || ''));
+    window.addEventListener(EVENTO_AVISO, mostrar);
+    return () => window.removeEventListener(EVENTO_AVISO, mostrar);
+  }, [onNotify]);
+
   // ---------------- Acciones ----------------
   const cambiarEstado = async (s: ServicioAgenda, estado: EstadoServicio) => {
     setMenuAbierto(null);
     setServicios(prev => prev.map(x => (x.id === s.id ? { ...x, estado } : x)));
-    await updateServicio(s.id, { estado });
-    onNotify(`Estado actualizado: ${ESTADOS[estado].label}`);
+    // Igual que en la agenda: al terminar entra el ingreso a Caja y cuentan los puntos
+    await aplicarEstado(s, estado, getOperariosCacheados(), servicios.filter(x => x.fecha === s.fecha));
+    if (estado !== 'COMPLETADO' && s.estado !== 'COMPLETADO') onNotify(`Estado actualizado: ${ESTADOS[estado].label}`);
     cargar(true);
   };
 

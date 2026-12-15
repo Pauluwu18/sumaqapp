@@ -48,17 +48,12 @@ export const calcularSueldos = (
 
   for (const s of servicios) {
     if (s.estado !== 'COMPLETADO') continue;
-    const ids = idsDe(s);
-    if (!ids.length) continue;
-    // Si el servicio tuvo varios operarios, los puntos se reparten entre ellos
-    const pts = puntosDeServicio(s, catalogo) / ids.length;
-    for (const id of ids) {
-      const op = operarios.find(o => o.id === id);
-      if (!op) continue;
-      const f = fila(op.nombres || op.nombre_completo || '');
-      f.terminados += 1;
-      f.puntos += pts;
-    }
+    // Igual que el Excel semanal: los puntos van al operario asignado (el primero)
+    const op = idsDe(s).map(id => operarios.find(o => o.id === id)).find(Boolean) || s.operarios?.[0];
+    if (!op) continue;
+    const f = fila(op.nombres || op.nombre_completo || '');
+    f.terminados += 1;
+    f.puntos += puntosDeServicio(s, catalogo);
   }
 
   for (const m of movimientos) {

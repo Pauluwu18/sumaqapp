@@ -165,3 +165,33 @@ export const aplicarEstado = async (
   }
   await guardandoEstado;
 };
+
+/**
+ * Si un servicio terminado se edita después (precio, extra, método de pago u operario),
+ * su ingreso en Caja se pone al día. Solo toca ingresos creados al terminar (id "ing-…").
+ * Devuelve cuántos se actualizaron.
+ */
+export const ponerAlDiaIngresos = async (
+  servicios: ServicioAgenda[],
+  movimientos: MovimientoCaja[],
+  operarios: Operario[]
+): Promise<number> => {
+  let n = 0;
+  for (const s of servicios) {
+    if (s.estado !== 'COMPLETADO') continue;
+    const mov = movimientos.find(m => m.id === idIngresoDeServicio(s.id));
+    if (!mov) continue;
+    const op = operarios.find(o => o.id === idsDe(s)[0]);
+    const esperado = {
+      monto: Math.round(((Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0)) * 100) / 100,
+      operario: op ? (op.nombres || op.nombre_completo || '').trim() : mov.operario,
+      metodo_pago: s.metodo_pago || mov.metodo_pago
+    };
+    if (esperado.monto <= 0) continue;
+    if (mov.monto !== esperado.monto || mov.operario !== esperado.operario || mov.metodo_pago !== esperado.metodo_pago) {
+      await guardarMovimiento({ ...mov, ...esperado });
+      n++;
+    }
+  }
+  return n;
+};

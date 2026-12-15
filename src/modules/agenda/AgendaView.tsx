@@ -21,7 +21,7 @@ import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import { TableroOperarios } from './TableroOperarios';
-import { calcularAlertas, EVENTO_AVISO } from '../../utils/estadoAgenda';
+import { calcularAlertas, EVENTO_AVISO, ponerAlDiaIngresos } from '../../utils/estadoAgenda';
 import { GastoTaxiModal } from './GastoTaxiModal';
 import { taxisPorServicio } from '../../utils/taxiServicio';
 import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../../integrations/supabase-main/caja';
@@ -139,6 +139,14 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     return () => { vigente = false; quitar(); };
   }, [fecha]);
   const taxis = useMemo(() => taxisPorServicio(servicios, operarios, movimientos), [servicios, operarios, movimientos]);
+
+  // Servicio terminado y luego editado (precio, extra, pago u operario): su ingreso en Caja se pone al día
+  useEffect(() => {
+    if (!operarios.length) return;
+    ponerAlDiaIngresos(servicios, movimientos, operarios)
+      .then(n => { if (n) setMovimientos(getMovimientosCacheados(fecha)); })
+      .catch(() => {});
+  }, [servicios, movimientos, operarios]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Choques de turno y saltos largos en la ruta de cada operario (se revisa todo el día)
   const alertas = useMemo(() => calcularAlertas(servicios, operarios), [servicios, operarios]);

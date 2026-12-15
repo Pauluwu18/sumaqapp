@@ -760,7 +760,11 @@ export const updateServicio = async (
   if (updates.es_taxi !== undefined || updates.van_nombre !== undefined) {
     dbUpdates.es_taxi = Boolean(updates.es_taxi || van.toUpperCase().includes('TAXI'));
   }
-  dbUpdates.comentarios = newComentarios;
+  // Los metadatos (operario, movilidad, tel. 2, ubicación) viven en "comentarios": solo se reescriben
+  // si el cambio los toca. Así un cambio de estado no pisa una asignación hecha desde otro celular.
+  const tocaMetadatos = ['comentarios', 'van_nombre', 'es_taxi', 'operario_ids', 'operario_id', 'telefono_secundario', 'lat', 'lng', 'link_maps']
+    .some(k => (updates as Record<string, unknown>)[k] !== undefined);
+  if (tocaMetadatos) dbUpdates.comentarios = newComentarios;
 
   if (supa && !id.startsWith('srv-')) {
     try {
