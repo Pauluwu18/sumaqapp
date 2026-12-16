@@ -5,7 +5,7 @@ import { X, ChevronLeft, ChevronRight, Navigation, Eye, MapPin, Route } from 'lu
 import type { Operario, ServicioAgenda } from '../../types';
 import { ordenTurno } from '../../utils/businessRules';
 import { ubicacionDeServicio } from '../../utils/sugerenciaOperarios';
-import { resolverCoordenadas } from '../../integrations/supabase-main/ubicacion';
+import { resolverCoordenadas, rutaPorCalles, type RutaPorCalles } from '../../integrations/supabase-main/ubicacion';
 
 // =========================================================================
 // MAPA DEL DÍA: todos los servicios en un mapa, por colores de operario, con su ruta en orden.
@@ -57,6 +57,9 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
   const [oculto, setOculto] = useState<Set<string>>(new Set());
   const [rutas, setRutas] = useState(true);
   const [elegido, setElegido] = useState<string | null>(null);
+  const [calles, setCalles] = useState<Record<string, RutaPorCalles>>({});
+  const [calculando, setCalculando] = useState(false);
+  const [fallaCalles, setFallaCalles] = useState(false);
 
   const activos = useMemo(() => servicios.filter(s => s.estado !== 'CANCELADO').sort((a, b) => orden(a) - orden(b)), [servicios]);
 
@@ -116,6 +119,50 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
     return ids.map(id => ({ id, nombre: nombreOp(operarios.find(o => o.id === id)), color: colores.get(id) || GRIS, n: activos.filter(s => idOp(s) === id).length }));
   }, [activos, operarios, colores]);
 
+  // Recorrido de cada operario en orden: solo si todos sus puntos son exactos (si no, los km no valdrían)
+  const recorridos = useMemo(() => {
+    const porOp = new Map<string, PuntoMapa[]>();
+    puntos.forEach(p => porOp.set(p.op, [...(porOp.get(p.op) || []), p]));
+    const out: { op: string; clave: string; lista: PuntoMapa[] }[] = [];
+    porOp.forEach((lista, op) => {
+      if (op === SIN_ASIGNAR || lista.length < 2 || lista.length > 25 || lista.some(p => !p.exacta)) return;
+      out.push({ op, clave: lista.map(p => `${p.s.id}:${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|'), lista });
+    });
+    return out;
+  }, [puntos]);
+
+  useEffect(() => {
+    let vigente = true;
+    setFallaCalles(false);
+    (async () => {
+      const nuevo: Record<string, RutaPorCalles> = {};
+      setCalculando(recorridos.length > 0);
+      for (const r of recorridos) {
+        const res = await rutaPorCalles(r.lista.map(p => ({ lat: p.lat, lng: p.lng })));
+        if (!vigente) return;
+        if (res) nuevo[r.clave] = res;
+        else setFallaCalles(true);
+      }
+      if (vigente) {
+        setCalles(prev => ({ ...prev, ...nuevo }));
+        setCalculando(false);
+      }
+    })();
+    return () => { vigente = false; };
+  }, [recorridos]);
+
+  const calleDe = (op: string) => {
+    const r = recorridos.find(x => x.op === op);
+    return r ? { r, datos: calles[r.clave] } : null;
+  };
+  const resumenOp = (op: string) => {
+    const d = calleDe(op)?.datos;
+    if (!d) return null;
+    return { km: d.tramos.reduce((a, t) => a + t.km, 0), min: d.tramos.reduce((a, t) => a + t.min, 0) };
+  };
+  const fmtKm = (km: number) => `${km.toLocaleString('es-PE', { maximumFractionDigits: 1 })} km`;
+  const fmtMin = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${Math.round(min % 60)} min` : `${Math.round(min)} min`);
+
   // Crear el mapa una sola vez
   useEffect(() => {
     if (!contenedor.current || mapa.current) return;
@@ -143,7 +190,9 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
       visibles.forEach(p => porOp.set(p.op, [...(porOp.get(p.op) || []), p]));
       porOp.forEach((lista, op) => {
         if (op === SIN_ASIGNAR || lista.length < 2) return;
-        L.polyline(lista.map(p => [p.lat, p.lng] as [number, number]), { color: lista[0].color, weight: 3, opacity: 0.7, dashArray: '7 7' }).addTo(g);
+        const c = calleDe(op)?.datos;
+        if (c && c.coords.length > 1) L.polyline(c.coords, { color: lista[0].color, weight: 4, opacity: 0.85 }).addTo(g);
+        else L.polyline(lista.map(p => [p.lat, p.lng] as [number, number]), { color: lista[0].color, weight: 3, opacity: 0.7, dashArray: '7 7' }).addTo(g);
       });
     }
     visibles.forEach(p => {
@@ -163,10 +212,14 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
       encuadrado.current = firma;
       m.fitBounds(L.latLngBounds(visibles.map(p => [p.lat, p.lng] as [number, number])), { padding: [50, 50], maxZoom: 15 });
     }
-  }, [puntos, oculto, rutas, elegido, fecha]);
+  }, [puntos, oculto, rutas, elegido, fecha, calles, recorridos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fechaBonita = new Date(fecha + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' });
   const sel = puntos.find(p => p.s.id === elegido);
+  const tramoSel = (() => {
+    if (!sel || sel.n < 2) return null;
+    return calleDe(sel.op)?.datos?.tramos[sel.n - 2] || null;
+  })();
   const urlRuta = (p: PuntoMapa) => p.s.link_maps || `https://www.google.com/maps/search/?api=1&query=${p.exacta ? `${p.lat},${p.lng}` : encodeURIComponent(`${p.s.direccion}, ${p.s.distrito}, Lima`)}`;
   const alternar = (id: string) => setOculto(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -191,7 +244,7 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
         {operariosDelDia.map(o => (
           <button key={o.id} onClick={() => alternar(o.id)}
             className={`shrink-0 px-2.5 py-1.5 rounded-full border text-[11px] font-black flex items-center gap-1.5 transition ${oculto.has(o.id) ? 'opacity-40 border-[#2E3847] text-[#8A9BB0]' : 'border-[#2E3847] text-[#F0F4F8] bg-[#181D22]'}`}>
-            <span className="w-3 h-3 rounded-full" style={{ background: o.color }} />{o.nombre} ({o.n})
+            <span className="w-3 h-3 rounded-full" style={{ background: o.color }} />{o.nombre} ({o.n}){resumenOp(o.id) && <span className="text-[#00CED1]"> · {fmtKm(resumenOp(o.id)!.km)} · {fmtMin(resumenOp(o.id)!.min)}</span>}
           </button>
         ))}
         {operariosDelDia.length === 0 && <p className="text-[11px] text-[#8A9BB0] py-1">No hay servicios este día.</p>}
@@ -202,6 +255,11 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
         {sinUbicar.length > 0 && (
           <div className="absolute top-2 left-2 right-14 z-[500] bg-amber-950/90 border border-amber-800 text-amber-200 text-[11px] rounded-xl px-3 py-2">
             Sin ubicación: {sinUbicar.map(s => s.cliente_nombre).join(', ')}
+          </div>
+        )}
+        {(calculando || fallaCalles) && !sel && (
+          <div className="absolute bottom-3 left-3 right-14 z-[500] bg-[#111418]/95 border border-[#2E3847] text-[#C9D4E0] text-[11px] rounded-xl px-3 py-2">
+            {calculando ? 'Calculando recorrido por las calles…' : 'No se pudo calcular por calles; se muestran líneas rectas. Revisa que la función "ubicacion" esté desplegada con ORS_API_KEY.'}
           </div>
         )}
         {sel && (
@@ -218,6 +276,9 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
             </div>
             <p className="text-xs text-[#C9D4E0] flex gap-1.5"><MapPin className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" /><span><b>{sel.s.distrito}</b> — {sel.s.direccion}</span></p>
             <p className="text-xs text-[#8A9BB0]">{sel.s.servicio_detalle}</p>
+            {tramoSel && (
+              <p className="text-xs text-[#00CED1] font-black flex items-center gap-1.5"><Route className="w-3.5 h-3.5" />Desde el servicio anterior: {fmtKm(tramoSel.km)} · {fmtMin(tramoSel.min)} por calles</p>
+            )}
             {!sel.exacta && <p className="text-[10px] text-amber-300">Ubicación aproximada (centro del distrito): falta el link de Maps.</p>}
             <div className="flex gap-2">
               <button onClick={() => onVer(sel.s)} className="flex-1 py-2 rounded-xl bg-[#181D22] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5"><Eye className="w-3.5 h-3.5" />Ver detalle</button>

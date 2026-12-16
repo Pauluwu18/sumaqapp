@@ -101,3 +101,57 @@ export const matrizDistancias = async (puntos: Coords[]): Promise<MatrizDistanci
     return null;
   }
 };
+
+export interface RutaPorCalles {
+  /** Trazado por las calles, [lat, lng] */
+  coords: [number, number][];
+  /** Km y minutos de cada tramo (punto 1→2, 2→3...) */
+  tramos: { km: number; min: number }[];
+}
+
+const cacheRuta = new Map<string, RutaPorCalles>();
+const LS_RUTAS = 'sumaq_rutas_calles';
+
+const leerRutas = (): Record<string, RutaPorCalles> => {
+  try {
+    return JSON.parse(localStorage.getItem(LS_RUTAS) || '{}');
+  } catch {
+    return {};
+  }
+};
+
+/** Recorrido por las calles pasando por los puntos en orden (OpenRouteService, vía Edge Function). */
+export const rutaPorCalles = async (puntos: Coords[]): Promise<RutaPorCalles | null> => {
+  if (puntos.length < 2 || puntos.length > 25) return null;
+  const clave = puntos.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+  const enMemoria = cacheRuta.get(clave);
+  if (enMemoria) return enMemoria;
+  const guardadas = leerRutas();
+  if (guardadas[clave]) {
+    cacheRuta.set(clave, guardadas[clave]);
+    return guardadas[clave];
+  }
+
+  const supa = getMainSupabase();
+  if (!supa) return null;
+  try {
+    const { data, error } = await supa.functions.invoke('ubicacion', {
+      body: { accion: 'ruta', puntos: puntos.map(p => [p.lat, p.lng]) }
+    });
+    if (error || !Array.isArray(data?.coords) || !Array.isArray(data?.tramos)) throw error || new Error('Respuesta sin ruta');
+    const r: RutaPorCalles = { coords: data.coords, tramos: data.tramos };
+    cacheRuta.set(clave, r);
+    try {
+      const nuevo = { ...guardadas, [clave]: r };
+      const claves = Object.keys(nuevo);
+      if (claves.length > 25) claves.slice(0, claves.length - 25).forEach(k => delete nuevo[k]);
+      localStorage.setItem(LS_RUTAS, JSON.stringify(nuevo));
+    } catch {
+      /* sin espacio: solo queda en memoria */
+    }
+    return r;
+  } catch (e) {
+    console.warn('No se pudo calcular la ruta por calles (¿función "ubicacion" actualizada y ORS_API_KEY?):', e);
+    return null;
+  }
+};

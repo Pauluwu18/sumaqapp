@@ -4,6 +4,8 @@
 //    sigue la redirección y devuelve la latitud y longitud.
 // 2) accion "matriz": recibe una lista de puntos [lat, lng] y devuelve los km y minutos
 //    por calles entre todos ellos, usando OpenRouteService.
+// 3) accion "ruta": recibe puntos en orden de visita y devuelve el trazado por las calles
+//    (para dibujarlo en el mapa) y los km y minutos de cada tramo.
 //
 // La clave de OpenRouteService vive solo aquí (secreto ORS_API_KEY), nunca en la app.
 // Despliegue: ver README, sección "Distancias con OpenRouteService".
@@ -103,6 +105,23 @@ const matriz = async (puntos: [number, number][]) => {
   };
 };
 
+const ruta = async (puntos: [number, number][]) => {
+  const res = await fetch('https://api.openrouteservice.org/v2/directions/driving-car/geojson', {
+    method: 'POST',
+    headers: { Authorization: ORS_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ coordinates: puntos.map(([lat, lng]) => [lng, lat]), units: 'km', instructions: false })
+  });
+  if (!res.ok) throw new Error(`OpenRouteService respondió ${res.status}`);
+  const data = await res.json();
+  const f = data.features?.[0];
+  const coords = (f?.geometry?.coordinates ?? []) as [number, number][];
+  const tramos = ((f?.properties?.segments ?? []) as { distance: number; duration: number }[]).map(t => ({
+    km: Math.round(t.distance * 100) / 100,
+    min: Math.round(t.duration / 6) / 10
+  }));
+  return { coords: coords.map(([lng, lat]) => [Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5]), tramos };
+};
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return responder({ error: 'Usa POST' }, 405);
@@ -133,7 +152,19 @@ Deno.serve(async req => {
       return responder(await matriz((puntos as [number, number][]).map(([a, b]) => [Number(a), Number(b)])));
     }
 
-    return responder({ error: 'accion debe ser "coords" o "matriz"' }, 400);
+    if (cuerpo.accion === 'ruta') {
+      if (!ORS_API_KEY) return responder({ error: 'Falta configurar ORS_API_KEY' }, 500);
+      const puntos = cuerpo.puntos;
+      const validos =
+        Array.isArray(puntos) &&
+        puntos.length >= 2 &&
+        puntos.length <= MAX_PUNTOS &&
+        puntos.every(p => Array.isArray(p) && p.length === 2 && enLima(Number(p[0]), Number(p[1])));
+      if (!validos) return responder({ error: `Entre 2 y ${MAX_PUNTOS} puntos [lat, lng] dentro de Lima` }, 400);
+      return responder(await ruta((puntos as [number, number][]).map(([a, b]) => [Number(a), Number(b)])));
+    }
+
+    return responder({ error: 'accion debe ser "coords", "matriz" o "ruta"' }, 400);
   } catch (e) {
     return responder({ error: String((e as Error)?.message || e) }, 502);
   }
