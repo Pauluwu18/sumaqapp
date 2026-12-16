@@ -1,0 +1,17 @@
+{
+	"appId": "com.sumaq.operario",
+	"appName": "SUMAQ Operario",
+	"webDir": "dist",
+	"server": {
+		"url": "https://pauluwu18.github.io/sumaqapp/operario/",
+		"cleartext": false
+	},
+	"android": {
+		"appendUserAgent": "SumaqOperarioApk/1"
+	},
+	"plugins": {
+		"SystemBars": {
+			"insetsHandling": "native"
+		}
+	}
+}

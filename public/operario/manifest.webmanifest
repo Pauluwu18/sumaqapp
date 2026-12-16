@@ -1,0 +1,15 @@
+{
+  "name": "SUMAQ Operario",
+  "short_name": "SUMAQ Operario",
+  "description": "Asistencia por QR y mis servicios del día",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0E11",
+  "theme_color": "#0A0E11",
+  "icons": [
+    { "src": "../logo-sumaq.png", "sizes": "any", "type": "image/png", "purpose": "any" },
+    { "src": "../favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

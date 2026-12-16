@@ -1,0 +1,40 @@
+import { createClient } from '@supabase/supabase-js';
+import { REPO_DEFAULT_MAIN_KEY, REPO_DEFAULT_MAIN_URL } from '../integrations/supabase-main/client';
+
+const sb = createClient(REPO_DEFAULT_MAIN_URL, REPO_DEFAULT_MAIN_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+
+export interface Sesion { token: string; operario_id: string; nombre: string }
+export interface ServicioOp {
+  id: string; fecha: string; horario: string; hora_estimada: string; cliente_nombre: string;
+  distrito: string; direccion: string; link_maps: string; referencia: string; servicio_detalle: string;
+  precio_final: number; monto_extra: number; metodo_pago: string; estado: string; es_taxi: boolean;
+  van: string; geo: string; comentarios: string; companeros: string[];
+}
+export interface MiAsistencia { hora: string; tardanza: boolean; origen: string }
+export interface Yo { nombre: string; hoy: string; asistencia: MiAsistencia | null }
+export interface FilaHistorial { fecha: string; hora: string; tardanza: boolean; origen: string }
+
+export class ErrorSesion extends Error {}
+
+const call = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) {
+    if (/SESION_INVALIDA/.test(error.message)) throw new ErrorSesion('Tu sesión venció. Ingresa de nuevo.');
+    if (/QR_INVALIDO/.test(error.message)) throw new Error('Este QR ya no es válido. Pide el QR vigente.');
+    if (/does not exist|Could not find the function/i.test(error.message)) throw new Error('El sistema de asistencia aún no está activado.');
+    throw new Error(error.message || 'Error de conexión');
+  }
+  return data as T;
+};
+
+export const login = async (dni: string, pin: string): Promise<Sesion> => {
+  const r = await call<any>('op_login', { p_dni: dni, p_pin: pin });
+  if (r?.error === 'BLOQUEADO') throw new Error('Demasiados intentos. Espera 15 minutos.');
+  if (r?.error) throw new Error('DNI o PIN incorrecto.');
+  return r as Sesion;
+};
+export const logout = (token: string) => call<void>('op_logout', { p_token: token }).catch(() => undefined);
+export const yo = (token: string) => call<Yo>('op_yo', { p_token: token });
+export const registrar = (token: string, qr: string) => call<{ estado: 'OK' | 'YA'; hora: string; tardanza: boolean }>('op_registrar', { p_token: token, p_qr: qr });
+export const historial = (token: string) => call<FilaHistorial[]>('op_historial', { p_token: token, p_desde: null });
+export const misServicios = (token: string, fecha: string) => call<ServicioOp[]>('op_mis_servicios', { p_token: token, p_fecha: fecha });

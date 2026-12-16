@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Users, User, Plus, Phone, Check, X, AlertCircle, 
-  Trash2, Truck, Search, MapPin, MessageCircle, Pencil 
+  Trash2, Truck, Search, MapPin, MessageCircle, Pencil, QrCode 
 } from 'lucide-react';
 import { Operario, Vehiculo, Cliente } from '../../types';
 import { fetchOperarios, getOperariosCacheados, saveOperarioToSupabase, deleteOperario } from '../../integrations/supabase-operators/operators';
@@ -17,15 +17,16 @@ import {
   DISTRITOS_LIMA
 } from '../../integrations/supabase-main/services';
 import { formatMontoSoles } from '../../utils/businessRules';
+import { AsistenciaView } from '../asistencia/AsistenciaView';
 
 const COLORES = [
   '#00CED1', '#0284c7', '#0d9488', '#f59e0b', 
   '#8b5cf6', '#ec4899', '#ef4444', '#10b981'
 ];
 
-export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes' | 'vans' }> = ({ subtabInicial = 'colaboradores' }) => {
+export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes' | 'vans' | 'asistencia' }> = ({ subtabInicial = 'colaboradores' }) => {
   // Pestaña activa: Colaboradores, Clientes o Vans de la Flota
-  const [subtab, setSubtab] = useState<'colaboradores' | 'clientes' | 'vans'>(subtabInicial);
+  const [subtab, setSubtab] = useState<'colaboradores' | 'clientes' | 'vans' | 'asistencia'>(subtabInicial);
 
   // Estado para Operarios
   const [personas, setPersonas] = useState<Operario[]>(() => getOperariosCacheados());
@@ -277,11 +278,18 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
                 <span>Vans de la Flota (Choferes)</span>
               </>
             )}
+            {subtab === 'asistencia' && (
+              <>
+                <QrCode className="w-4 h-4 text-sky-400" />
+                <span>Asistencia del personal</span>
+              </>
+            )}
           </h2>
           <p className="text-[10px] text-[#8A9BB0]">
             {subtab === 'colaboradores' && 'Gestión de Operarios SUMAQ'}
             {subtab === 'clientes' && 'Agenda y Directorio de Clientes registrados'}
             {subtab === 'vans' && 'Vans asignables a los servicios (ej. VAN Manuel)'}
+            {subtab === 'asistencia' && 'QR, accesos de operarios y llegadas del día'}
           </p>
         </div>
 
@@ -321,46 +329,61 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
 
       <div className="p-4 space-y-3.5">
         {/* Selector de Subpestañas: Colaboradores vs Clientes vs Vans */}
-        <div className="flex bg-[#111418] p-1 rounded-2xl border border-[#252D38] gap-1">
+        <div className="flex bg-[#111418] p-1 rounded-2xl border border-[#252D38] gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
             onClick={() => setSubtab('colaboradores')}
-            className={`flex-1 py-2 px-2 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
+            className={`flex-1 shrink-0 whitespace-nowrap py-2 px-2.5 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
               subtab === 'colaboradores'
                 ? 'bg-[#181D22] text-[#00CED1] shadow-xs border border-[#2E3847]'
                 : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span className="truncate">Personal ({personas.length})</span>
+            <span className="truncate">Personal<span className="hidden sm:inline"> ({personas.length})</span></span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubtab('clientes')}
-            className={`flex-1 py-2 px-2 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
+            className={`flex-1 shrink-0 whitespace-nowrap py-2 px-2.5 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
               subtab === 'clientes'
                 ? 'bg-[#181D22] text-emerald-400 shadow-xs border border-[#2E3847]'
                 : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
             }`}
           >
             <User className="w-3.5 h-3.5" />
-            <span className="truncate">Clientes ({clientes.length})</span>
+            <span className="truncate">Clientes<span className="hidden sm:inline"> ({clientes.length})</span></span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubtab('vans')}
-            className={`flex-1 py-2 px-2 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
+            className={`flex-1 shrink-0 whitespace-nowrap py-2 px-2.5 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
               subtab === 'vans'
                 ? 'bg-[#181D22] text-amber-400 shadow-xs border border-[#2E3847]'
                 : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
             }`}
           >
             <Truck className="w-3.5 h-3.5" />
-            <span className="truncate">Vans ({vans.length})</span>
+            <span className="truncate">Vans<span className="hidden sm:inline"> ({vans.length})</span></span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubtab('asistencia')}
+            className={`flex-1 shrink-0 whitespace-nowrap py-2 px-2.5 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
+              subtab === 'asistencia'
+                ? 'bg-[#181D22] text-sky-400 shadow-xs border border-[#2E3847]'
+                : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
+            }`}
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span className="truncate">Asistencia</span>
           </button>
         </div>
+
+        {subtab === 'asistencia' && <AsistenciaView personas={personas} />}
 
         {/* ---------------- PESTAÑA: COLABORADORES ---------------- */}
         {subtab === 'colaboradores' && (
