@@ -118,7 +118,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const cambiarDia = (offset: number) => {
     const cur = new Date(fecha + 'T12:00:00');
     cur.setDate(cur.getDate() + offset);
-    setFecha(cur.toISOString().split('T')[0]);
+    setFecha(getTodayKey(cur));
   };
 
   const handleCancelarServicio = async (id: string, cliente: string) => {

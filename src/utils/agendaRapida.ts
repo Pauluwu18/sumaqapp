@@ -60,7 +60,7 @@ const ETIQUETAS: { clave: Clave; re: RegExp }[] = [
   { clave: 'nombre', re: etiqueta(String.raw`nombre(?:\s+completo)?`) },
   { clave: 'telefono', re: etiqueta(String.raw`n[uú]mero(?:\s+de\s+(?:celular|tel[eé]fono|whats\s*app))?|celular|tel[eé]fono|cel\.?`) },
   { clave: 'direccion', re: etiqueta(String.raw`direcci[oó]n(?:\s+exacta)?`) },
-  { clave: 'metodoPago', re: etiqueta(String.raw`m[eé]todo\s+de\s+pago`) },
+  { clave: 'metodoPago', re: etiqueta(String.raw`(?:m[eé]todo|forma|medio)\s+de\s+pago|pago`) },
   { clave: 'referencia', re: etiqueta(String.raw`ubicaci[oó]n(?:\s+actual)?(?:\s*\/\s*referencia)?(?:\s*\(opcional\))?|referencia(?:\s*\(opcional\))?|ref\.?`) },
   { clave: 'fecha', re: etiqueta('fecha') },
   { clave: 'hora', re: etiqueta(String.raw`hora(?:\s+de\s+llegada)?`) },
@@ -72,8 +72,21 @@ const ETIQUETAS: { clave: Clave; re: RegExp }[] = [
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 /** "Miércoles 9 Diciembre" / "9 de diciembre" / "09/12" → YYYY-MM-DD (elige el año más cercano a hoy). */
+const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const claveFecha = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export const leerFecha = (v: string, hoy = new Date()): string => {
   const t = sinTildes(v);
+  // "hoy", "mañana", "pasado mañana"
+  const mas = (n: number) => claveFecha(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + n));
+  if (/pasado\s+manana/.test(t)) return mas(2);
+  if (/\bmanana\b/.test(t) && !/\d/.test(t)) return mas(1);
+  if (/\bhoy\b/.test(t) && !/\d/.test(t)) return mas(0);
+  // Solo el día de la semana ("este jueves"): el próximo, hoy incluido
+  if (!/\d/.test(t)) {
+    const d = DIAS_SEMANA.findIndex(x => new RegExp(`\\b${x}\\b`).test(t));
+    if (d >= 0) return mas((d - hoy.getDay() + 7) % 7);
+  }
   let dia = 0;
   let mes = -1;
   let anio = 0;
@@ -133,8 +146,21 @@ const ALIAS_DISTRITO: [string, string][] = [
   ['el agustin', 'El Agustino'], ['agustino', 'El Agustino'],
   ['surco', 'Santiago de Surco'], ['magdalena', 'Magdalena del Mar'],
   ['sjm', 'San Juan de Miraflores'], ['ves', 'Villa El Salvador'], ['vmt', 'Villa María del Triunfo'],
-  ['jesus maria', 'Jesús María'], ['rimac', 'Rímac'], ['brena', 'Breña']
+  ['sjl', 'San Juan de Lurigancho'], ['smp', 'San Martín de Porres'], ['san martin', 'San Martín de Porres'],
+  ['canto grande', 'San Juan de Lurigancho'], ['zarate', 'San Juan de Lurigancho'],
+  ['cercado', 'Lima'], ['cercado de lima', 'Lima'], ['lima cercado', 'Lima'],
+  ['p. piedra', 'Puente Piedra'], ['p.piedra', 'Puente Piedra'], ['ppiedra', 'Puente Piedra'],
+  ['villa el salvador', 'Villa El Salvador'], ['villa maria', 'Villa María del Triunfo'],
+  ['jesus maria', 'Jesús María'], ['rimac', 'Rímac'], ['brena', 'Breña'], ['la molina', 'La Molina'],
+  ['sta anita', 'Santa Anita'], ['sta. anita', 'Santa Anita'], ['olivos', 'Los Olivos']
 ];
+
+/** Distrito al que se refiere un texto corto (nombre completo o alias), o '' */
+const distritoDeNombre = (texto: string): string => {
+  const p = sinTildes(texto).replace(/\s+/g, ' ').trim();
+  const reales = DISTRITOS_LIMA.filter(d => d !== 'Otro');
+  return reales.find(x => sinTildes(x) === p) || ALIAS_DISTRITO.find(([a, d]) => a === p && reales.includes(d))?.[1] || '';
+};
 
 const escaparRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -144,8 +170,7 @@ export const detectarDistrito = (texto: string): string => {
   // 1) Lo que esté entre paréntesis (ej. "... (Rimac)") manda si es un distrito conocido.
   //    Si no lo es (ej. "(condominio ...)"), se sigue buscando en el resto del texto.
   for (const m of t.matchAll(/\(([^)]+)\)/g)) {
-    const p = m[1].trim();
-    const d = reales.find(x => sinTildes(x) === p);
+    const d = distritoDeNombre(m[1]);
     if (d) return d;
   }
   // 2) El distrito suele ir al final, así que gana la mención más tardía
@@ -186,8 +211,13 @@ const capitalizar = (v: string) => v.replace(/\b\w/g, c => c.toUpperCase()).repl
 
 export const interpretarAgendaRapida = (textoPegado: string): BorradorAgenda => {
   const b: BorradorAgenda = { ...BORRADOR_VACIO };
-  // Si dejaron la línea de ejemplo de la plantilla sin reemplazar, no cuenta
-  const texto = textoPegado.replace(/\(link de google maps\)/gi, '');
+  const texto = textoPegado
+    // Si dejaron la línea de ejemplo de la plantilla sin reemplazar, no cuenta
+    .replace(/\(link de google maps\)/gi, '')
+    // Copiado de WhatsApp: "[21:05, 15/12/2026] Ventas: " al inicio de las líneas
+    .replace(/^\s*\[\d{1,2}:\d{2}(?:\s*[ap]\.?\s*m\.?)?,\s*\d{1,2}\/\d{1,2}\/\d{2,4}\]\s*[^:\n]{1,40}:\s*/gim, '')
+    // Negritas, cursivas y tachados de WhatsApp (*texto*, _texto_, ~texto~), sin tocar los links
+    .replace(/(^|[\s:(])[*_~]+|[*_~]+(?=[\s:),.]|$)/gm, '$1');
   if (!texto.trim()) return b;
 
   const hallazgos: { clave: Clave; ini: number; fin: number }[] = [];
@@ -243,7 +273,11 @@ export const interpretarAgendaRapida = (textoPegado: string): BorradorAgenda => 
   b.distrito = detectarDistrito(b.direccion || texto);
   // "Jirón Solidaridad 738 (Los Olivos)": el distrito ya va en su campo; al enviar se vuelve a poner entre paréntesis
   if (b.distrito) {
-    const sinDistrito = b.direccion.replace(/\s*\(([^)]+)\)/g, (m, p) => (sinTildes(p.trim()) === sinTildes(b.distrito) ? '' : m)).trim();
+    const sinDistrito = b.direccion
+      .replace(/\s*\(([^)]+)\)/g, (m, p) => (distritoDeNombre(p) === b.distrito ? '' : m))
+      // "Jr. Los Pinos 455 - Surco": el distrito al final tras un guion o coma
+      .replace(/\s*[-–,]\s*([^-–,()]+)$/, (m, p) => (distritoDeNombre(p) === b.distrito ? '' : m))
+      .trim();
     if (sinDistrito) b.direccion = sinDistrito;
   }
   return b;
@@ -255,7 +289,7 @@ export const esAgendaArmada = (b: BorradorAgenda): boolean => Boolean(b.fecha ||
 // ---------------------------------------------------------------------------
 // Servicio escrito a mano ("mueble en L + banqueta + colchón 2plz") → ítems del catálogo
 // ---------------------------------------------------------------------------
-const VACIAS = new Set(['en', 'de', 'del', 'y', 'la', 'el', 'los', 'las', 'con', 'para', 'un', 'una', 'x']);
+const VACIAS = new Set(['en', 'de', 'del', 'y', 'la', 'el', 'los', 'las', 'con', 'para', 'por', 'un', 'una', 'x']);
 
 const fichas = (v: string): string[] =>
   sinTildes(v)
@@ -283,7 +317,7 @@ export const emparejarServicios = (texto: string, catalogo: CategoriaCatalogo[])
   const sinEncontrar: string[] = [];
   const opciones = catalogo.flatMap(cat => cat.subcategorias.map(sub => ({ cat, sub, f: fichas(sub.nombre) })));
 
-  for (const parte of texto.split(/\s*\+\s*|\s*,\s*|\n+/).map(x => x.trim()).filter(Boolean)) {
+  for (let parte of texto.split(/\s*\+\s*|\s*,\s*|\n+/).map(x => x.trim()).filter(Boolean)) {
     const buscar = (fs: string[]) => {
       const nums = fs.filter(w => /^\d/.test(w));
       const puntuados = opciones
@@ -299,13 +333,25 @@ export const emparejarServicios = (texto: string, catalogo: CategoriaCatalogo[])
       return puntuados;
     };
 
-    const fs = fichas(parte);
+    // "silla x6", "sillas x 6", "sillas (6)": la cantidad va al final
+    const alFinal = parte.match(/\s*(?:\bx\s*(\d+)|\((\d+)\))\s*$/i);
+    if (alFinal) parte = `${alFinal[1] || alFinal[2]} ${parte.slice(0, alFinal.index).trim()}`;
+    // "alfombra 6m2" / "alfombra de 6 metros": el área es la cantidad de un servicio por m²
+    const area = sinTildes(parte).match(/(\d+(?:[.,]\d+)?)\s*(?:m2|m²|mts2?|metros?(?:\s+cuadrados)?)\b/);
+    const fs = fichas(area ? parte.replace(area[1], ' ').replace(/(m²|mts2?|metros?(?:\s+cuadrados)?)/i, 'm2') : parte);
     if (!fs.length) continue;
     let cantidad = 1;
     let candidatos = buscar(fs);
+    if (area && candidatos.length && candidatos[0].o.sub.tipo_medida === 'm2') {
+      const [mejor, segundo] = candidatos;
+      items.push({ texto: parte, sub: mejor.o.sub, cat: mejor.o.cat, cantidad: Number(area[1].replace(',', '.')), dudoso: Boolean(segundo && Math.abs(segundo.p - mejor.p) < 0.0001) });
+      continue;
+    }
     // "2 banquetas": el número inicial es la cantidad si el catálogo no lo trae en el nombre
     const inicial = fs[0].match(/^(\d+)$/);
-    if (inicial && fs.length > 1 && (!candidatos.length || !candidatos[0].o.f.includes(fs[0]))) {
+    // "2 colchones 1.5 plz": si hay otro número (la medida), el primero es la cantidad
+    const otraMedida = fs.slice(1).some(w => /^\d/.test(w));
+    if (inicial && fs.length > 1 && (otraMedida || !candidatos.length || !candidatos[0].o.f.includes(fs[0]))) {
       const sinNumero = buscar(fs.slice(1));
       if (sinNumero.length) { candidatos = sinNumero; cantidad = Number(inicial[1]); }
     }
@@ -327,6 +373,8 @@ export const repartirPrecio = (sugeridos: number[], total: number): number[] => 
 
 /** "4:00pm aprox" → franja de la lista ("4:00pm - 5:00pm Aprox") si existe; si no, el texto tal cual. Devuelve también los minutos. */
 export const leerHora = (v: string, franjas: string[]): { hora: string; minutos: number | null } => {
+  // Si ya escribieron un rango ("11:30am - 12:00pm aprox"), se respeta tal cual
+  const esRango = /\d\s*(?:am|pm|a\.\s*m\.?|p\.\s*m\.?)?\s*(?:-|–|a)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.\s*m\.?|p\.\s*m\.?)/i.test(sinTildes(v));
   const m = sinTildes(v).match(/(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?)?/);
   if (!m) return { hora: v.trim(), minutos: null };
   let h = Number(m[1]);
@@ -338,8 +386,8 @@ export const leerHora = (v: string, franjas: string[]): { hora: string; minutos:
   const minutos = h * 60 + min;
   const h12 = h % 12 === 0 ? 12 : h % 12;
   const inicio = `${h12}:${String(min).padStart(2, '0')}${h >= 12 ? 'pm' : 'am'} -`;
-  const franja = franjas.find(f => f.startsWith(inicio));
-  return { hora: franja || v.trim(), minutos };
+  const franja = esRango ? undefined : franjas.find(f => f.startsWith(inicio));
+  return { hora: franja || v.trim().replace(/\baprox\.?$/i, 'Aprox'), minutos };
 };
 
 /** Saca el enlace de un texto compartido (ej. "Ubicación: https://maps.app.goo.gl/..."); si no hay enlace, devuelve el texto tal cual. */

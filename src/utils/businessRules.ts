@@ -39,15 +39,17 @@ export const HORAS_POR_TURNO: Record<TurnoHorario, string[]> = Object.fromEntrie
   TURNOS.map(t => [t, [...FRANJAS.slice(INICIO_SUGERIDO[t]), ...FRANJAS.slice(0, INICIO_SUGERIDO[t])]])
 ) as Record<TurnoHorario, string[]>;
 
+/** Fecha 'YYYY-MM-DD' en la hora del teléfono (Perú). Antes usaba la hora UTC y desde las 7pm ya daba "mañana". */
+const claveLocal = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export const getMananaKey = (d = new Date()): string => {
   const m = new Date(d);
   m.setDate(m.getDate() + 1);
-  return m.toISOString().split('T')[0];
+  return claveLocal(m);
 };
 
-export const getTodayKey = (d = new Date()): string => {
-  return d.toISOString().split('T')[0];
-};
+export const getTodayKey = (d = new Date()): string => claveLocal(d);
 
 /**
  * Regla original de SUMAQ:
