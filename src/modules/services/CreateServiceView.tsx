@@ -255,6 +255,31 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
     setItems(prev => prev.map((item, i) => i === index ? { ...item, ...updates } : item));
   };
 
+  // El precio de cada ítem es el total de esa línea: precio por unidad × cantidad (o × m²).
+  const redondear = (n: number) => Math.round(n * 100) / 100;
+  const unitarioDe = (it: ItemServicio) =>
+    it.precio_unitario ?? (Number(it.precio) || 0) / (Number(it.valor_editable) || 1);
+
+  /** Cambiar la cantidad recalcula el precio de la línea. Vacío mientras se escribe = no cambia el precio. */
+  const cambiarCantidad = (index: number, texto: string) => {
+    setItems(prev => prev.map((it, i) => {
+      if (i !== index) return it;
+      const unit = unitarioDe(it);
+      const q = parseFloat(texto.replace(',', '.'));
+      if (!texto.trim() || !(q > 0)) return { ...it, valor_editable: 0, precio_unitario: unit };
+      return { ...it, valor_editable: q, precio_unitario: unit, precio: redondear(unit * q) };
+    }));
+  };
+
+  /** Cambiar el precio de la línea actualiza el precio por unidad (para la próxima vez que cambie la cantidad). */
+  const cambiarPrecio = (index: number, texto: string) => {
+    setItems(prev => prev.map((it, i) => {
+      if (i !== index) return it;
+      const p = Number(texto) || 0;
+      return { ...it, precio: p, precio_unitario: p / (Number(it.valor_editable) || 1) };
+    }));
+  };
+
   // Cálculos de totales
   const subtotal = useMemo(() => {
     return items.reduce((acc, item) => acc + (Number(item.precio) || 0), 0);
@@ -322,7 +347,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         horario,
         hora_estimada: horaEstimada,
         servicio_detalle: detalleTexto,
-        items,
+        items: items.map(it => ({ ...it, valor_editable: Number(it.valor_editable) || 1 })),
         precio_final: total,
         descuento: descuentoAplicado,
         metodo_pago: metodoPago,
@@ -761,7 +786,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                         categoria_id: foundCat?.id,
                         categoria_nombre: foundCat?.nombre,
                         tipo_medida: foundSub.tipo_medida,
-                        precio: foundSub.precio_sugerido,
+                        precio: redondear((Number(foundSub.precio_sugerido) || 0) * (Number(item.valor_editable) || 1)),
+                        precio_unitario: Number(foundSub.precio_sugerido) || 0,
                         puntos: puntosDeSubcategoria(foundSub)
                       });
                     }
@@ -789,8 +815,10 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                       <input
                         type="number"
                         min="1"
-                        value={item.valor_editable || 1}
-                        onChange={(e) => handleItemChange(idx, { valor_editable: Number(e.target.value) || 1 })}
+                        inputMode="decimal"
+                        value={item.valor_editable === 0 ? '' : item.valor_editable || 1}
+                        onChange={(e) => cambiarCantidad(idx, e.target.value)}
+                        onBlur={() => { if (!item.valor_editable) cambiarCantidad(idx, '1'); }}
                         className="w-full px-2.5 py-1.5 text-xs font-bold bg-[#181D22] border border-[#2E3847] rounded-lg text-[#F0F4F8]"
                       />
                     </div>
@@ -800,22 +828,30 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                       <input
                         type="number"
                         min="1"
-                        value={item.valor_editable || 1}
-                        onChange={(e) => handleItemChange(idx, { valor_editable: Number(e.target.value) || 1 })}
+                        inputMode="decimal"
+                        value={item.valor_editable === 0 ? '' : item.valor_editable || 1}
+                        onChange={(e) => cambiarCantidad(idx, e.target.value)}
+                        onBlur={() => { if (!item.valor_editable) cambiarCantidad(idx, '1'); }}
                         className="w-full px-2.5 py-1.5 text-xs font-bold bg-[#181D22] border border-[#2E3847] rounded-lg text-[#F0F4F8]"
                       />
                     </div>
                   )}
 
                   <div>
-                    <span className="text-[10px] text-[#8A9BB0] block">Precio (S/):</span>
+                    <span className="text-[10px] text-[#8A9BB0] block">Precio total (S/):</span>
                     <input
                       type="number"
                       step="1"
                       value={item.precio}
-                      onChange={(e) => handleItemChange(idx, { precio: Number(e.target.value) || 0 })}
+                      onChange={(e) => cambiarPrecio(idx, e.target.value)}
                       className="w-full px-2.5 py-1.5 text-xs font-black bg-[#181D22] border border-[#2E3847] rounded-lg text-[#00CED1]"
                     />
+                    {(Number(item.valor_editable) || 1) !== 1 && (
+                      <span className="text-[10px] text-[#8A9BB0] block mt-0.5">
+                        {item.valor_editable} × S/ {redondear(unitarioDe(item))}
+                        {item.tipo_medida && item.tipo_medida !== 'unidad' ? ` por ${item.tipo_medida}` : ' c/u'}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
