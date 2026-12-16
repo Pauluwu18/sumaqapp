@@ -23,8 +23,7 @@ interface Props {
 }
 
 const SIN_ASIGNAR = '__sin__';
-const ESPERA_PULSACION = 350; // ms manteniendo el dedo para empezar a arrastrar
-const TOLERANCIA_MOVIMIENTO = 10; // px: si se mueve antes, es desplazamiento, no arrastre
+const UMBRAL_ARRASTRE = 6; // px: al mover el dedo más que esto sobre un servicio, empieza a arrastrarse
 
 const nombreOp = (o: Operario) => o.nombres || o.nombre_completo || 'Operario';
 
@@ -74,7 +73,8 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   const [arrastre, setArrastre] = useState<Arrastre | null>(null);
   const [aviso, setAviso] = useState('');
   const arrastreRef = useRef<Arrastre | null>(null);
-  const pulsacion = useRef<{ timer: number; x: number; y: number; s: ServicioAgenda } | null>(null);
+  // Servicio tocado: si el dedo se mueve, se arrastra al instante (sin mantener pulsado)
+  const tocado = useRef<{ x: number; y: number; s: ServicioAgenda } | null>(null);
   const contenedor = useRef<HTMLDivElement>(null);
   const autoScroll = useRef<number>(0);
   const ultimoSoltar = useRef<number>(0);
@@ -176,55 +176,41 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     }
   };
 
-  // Mientras se arrastra: seguir el dedo/ratón y bloquear el desplazamiento de la página
+  // Agarrar y arrastrar: al mover el dedo (o el ratón) sobre un servicio, empieza a arrastrarse.
+  // Las tarjetas no desplazan la pantalla (touch-action: none); para bajar se usa el resto del tablero.
   useEffect(() => {
-    if (!arrastre) return;
-    const tm = (e: TouchEvent) => {
-      e.preventDefault();
-      const t = e.touches[0];
-      if (t) mover(t.clientX, t.clientY);
+    const alMover = (e: PointerEvent) => {
+      const t = tocado.current;
+      if (!arrastreRef.current && t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > UMBRAL_ARRASTRE) {
+        navigator.vibrate?.(20);
+        const a = { servicio: t.s, x: e.clientX, y: e.clientY, sobre: tableroEn(e.clientX, e.clientY) };
+        arrastreRef.current = a;
+        setArrastre(a);
+        tocado.current = null;
+        return;
+      }
+      if (arrastreRef.current) {
+        e.preventDefault();
+        mover(e.clientX, e.clientY);
+      }
     };
-    const mm = (e: MouseEvent) => mover(e.clientX, e.clientY);
-    const fin = () => soltar();
-    document.addEventListener('touchmove', tm, { passive: false });
-    document.addEventListener('mousemove', mm);
-    document.addEventListener('touchend', fin);
-    document.addEventListener('touchcancel', fin);
-    document.addEventListener('mouseup', fin);
+    const alSoltar = () => {
+      tocado.current = null;
+      if (arrastreRef.current) soltar();
+    };
+    document.addEventListener('pointermove', alMover, { passive: false });
+    document.addEventListener('pointerup', alSoltar);
+    document.addEventListener('pointercancel', alSoltar);
     const intervalo = window.setInterval(() => {
-      if (autoScroll.current && contenedor.current) contenedor.current.scrollBy(0, autoScroll.current);
+      if (arrastreRef.current && autoScroll.current && contenedor.current) contenedor.current.scrollBy(0, autoScroll.current);
     }, 16);
     return () => {
-      document.removeEventListener('touchmove', tm);
-      document.removeEventListener('mousemove', mm);
-      document.removeEventListener('touchend', fin);
-      document.removeEventListener('touchcancel', fin);
-      document.removeEventListener('mouseup', fin);
+      document.removeEventListener('pointermove', alMover);
+      document.removeEventListener('pointerup', alSoltar);
+      document.removeEventListener('pointercancel', alSoltar);
       window.clearInterval(intervalo);
     };
-  }, [Boolean(arrastre)]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const cancelarPulsacion = () => {
-    if (pulsacion.current) window.clearTimeout(pulsacion.current.timer);
-    pulsacion.current = null;
-  };
-
-  const empezarPulsacion = (s: ServicioAgenda, x: number, y: number) => {
-    cancelarPulsacion();
-    const timer = window.setTimeout(() => {
-      pulsacion.current = null;
-      navigator.vibrate?.(30);
-      const a = { servicio: s, x, y, sobre: tableroEn(x, y) };
-      arrastreRef.current = a;
-      setArrastre(a);
-    }, ESPERA_PULSACION);
-    pulsacion.current = { timer, x, y, s };
-  };
-
-  const quizaCancelar = (x: number, y: number) => {
-    const p = pulsacion.current;
-    if (p && Math.hypot(x - p.x, y - p.y) > TOLERANCIA_MOVIMIENTO) cancelarPulsacion();
-  };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tarjeta = (s: ServicioAgenda, i: number) => {
     const levantada = arrastre?.servicio.id === s.id;
@@ -236,15 +222,15 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
       <button
         key={s.id}
         type="button"
-        onTouchStart={e => empezarPulsacion(s, e.touches[0].clientX, e.touches[0].clientY)}
-        onTouchMove={e => quizaCancelar(e.touches[0].clientX, e.touches[0].clientY)}
-        onTouchEnd={cancelarPulsacion}
-        onMouseDown={e => e.button === 0 && empezarPulsacion(s, e.clientX, e.clientY)}
-        onMouseMove={e => quizaCancelar(e.clientX, e.clientY)}
-        onMouseUp={cancelarPulsacion}
+        onPointerDown={e => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          // Que el dedo siga mandando eventos aunque salga de la tarjeta
+          (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+          tocado.current = { x: e.clientX, y: e.clientY, s };
+        }}
         onClick={() => !arrastreRef.current && Date.now() - ultimoSoltar.current > 400 && onVer(s)}
         onContextMenu={e => e.preventDefault()}
-        style={{ borderLeftWidth: 3, borderLeftColor: choque ? '#ef4444' : info.color }}
+        style={{ borderLeftWidth: 3, borderLeftColor: choque ? '#ef4444' : info.color, touchAction: 'none' }}
         className={`w-full text-left px-2 py-1 rounded-lg border text-[11px] leading-tight select-none [-webkit-touch-callout:none] transition ${
           levantada ? 'opacity-30 border-dashed border-[#00CED1]' : choque ? 'bg-red-950/30 border-red-900' : 'bg-[#111418] border-[#252D38] active:bg-[#1E2530]'
         } ${s.estado === 'COMPLETADO' ? 'opacity-60' : ''}`}
@@ -265,8 +251,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           tabIndex={0}
           aria-label={`Estado: ${info.etiqueta}. Toca para cambiar`}
           title={info.etiqueta}
-          onTouchStart={parar}
-          onMouseDown={parar}
+          onPointerDown={parar}
           onClick={e => { e.stopPropagation(); cambiarEstado(s); }}
           className="shrink-0 -m-1 p-1.5 cursor-pointer"
         >
@@ -331,7 +316,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         <div className="flex-1 text-center">
           <p className="text-xs font-black text-[#F0F4F8] capitalize">{fecha === getTodayKey() ? `Hoy · ${fechaBonita}` : fechaBonita}</p>
           <p className="text-[10px] text-[#8A9BB0] flex items-center justify-center gap-1">
-            <Move className="w-3 h-3" /> Arrastra: reasignar · Punto: estado
+            <Move className="w-3 h-3" /> Arrastra para reasignar · Punto: estado
           </p>
         </div>
         <button onClick={() => onCambiarDia(1)} className="w-8 h-8 rounded-lg bg-[#181D22] border border-[#2E3847] flex items-center justify-center text-[#F0F4F8] cursor-pointer" aria-label="Día siguiente">
