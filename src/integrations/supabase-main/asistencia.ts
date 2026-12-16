@@ -12,7 +12,7 @@ export interface Asistencia {
   tardanza: boolean;
   origen: 'QR' | 'MANUAL' | string;
 }
-export interface AccesoOperario { operario_id: string; dni: string; activo: boolean }
+export interface AccesoOperario { operario_id: string; dni: string; activo: boolean; tiene_pin: boolean }
 
 const sb = () => {
   const c = getMainSupabase();
@@ -39,6 +39,7 @@ export const obtenerHoraLimite = () => rpc<string>('adm_hora_limite');
 export const guardarHoraLimite = (hora: string) => rpc<string>('adm_hora_limite', { p_hora: hora });
 
 export const listarAccesos = () => rpc<AccesoOperario[]>('adm_listar_acceso');
+export const resetearPin = (operarioId: string) => rpc<void>('adm_reset_pin', { p_operario: operarioId });
 export const guardarAcceso = (operarioId: string, dni: string, pin: string, activo = true) =>
   rpc<void>('adm_set_acceso', { p_operario: operarioId, p_dni: dni, p_pin: pin, p_activo: activo });
 

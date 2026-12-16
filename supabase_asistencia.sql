@@ -12,7 +12,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE TABLE IF NOT EXISTS asistencia_acceso (
   operario_id TEXT PRIMARY KEY,
   dni TEXT NOT NULL UNIQUE,
-  pin_hash TEXT NOT NULL,
+  pin_hash TEXT,
   activo BOOLEAN NOT NULL DEFAULT true,
   intentos INT NOT NULL DEFAULT 0,
   bloqueado_hasta TIMESTAMPTZ,
@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS asistencias (
   origen TEXT NOT NULL DEFAULT 'QR',
   UNIQUE (operario_id, fecha)
 );
+
+-- Si la tabla ya existía con PIN obligatorio: el PIN puede quedar pendiente (lo crea el operario)
+ALTER TABLE asistencia_acceso ALTER COLUMN pin_hash DROP NOT NULL;
 
 ALTER TABLE asistencia_acceso ENABLE ROW LEVEL SECURITY;
 ALTER TABLE asistencia_sesion ENABLE ROW LEVEL SECURITY;
@@ -105,7 +108,8 @@ BEGIN
   RETURN COALESCE(v, '07:45');
 END $$;
 
--- Crea o actualiza el acceso de un operario. PIN vacío = conservar el actual.
+-- Crea o actualiza el acceso de un operario. PIN vacío = conservar el actual
+-- (o, si es un acceso nuevo, dejarlo pendiente para que el operario cree su PIN al entrar).
 CREATE OR REPLACE FUNCTION adm_set_acceso(p_operario TEXT, p_dni TEXT, p_pin TEXT DEFAULT '', p_activo BOOLEAN DEFAULT true)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE v_old asistencia_acceso%ROWTYPE;
@@ -113,9 +117,9 @@ BEGIN
   IF p_dni !~ '^[0-9]{8}$' THEN RAISE EXCEPTION 'DNI_INVALIDO'; END IF;
   SELECT * INTO v_old FROM asistencia_acceso WHERE operario_id = p_operario;
   IF v_old.operario_id IS NULL THEN
-    IF p_pin !~ '^[0-9]{4}$' THEN RAISE EXCEPTION 'PIN_INVALIDO'; END IF;
+    IF COALESCE(p_pin, '') <> '' AND p_pin !~ '^[0-9]{4}$' THEN RAISE EXCEPTION 'PIN_INVALIDO'; END IF;
     INSERT INTO asistencia_acceso (operario_id, dni, pin_hash, activo)
-      VALUES (p_operario, p_dni, crypt(p_pin, gen_salt('bf')), p_activo);
+      VALUES (p_operario, p_dni, CASE WHEN COALESCE(p_pin, '') = '' THEN NULL ELSE crypt(p_pin, gen_salt('bf')) END, p_activo);
   ELSE
     IF COALESCE(p_pin, '') <> '' THEN
       IF p_pin !~ '^[0-9]{4}$' THEN RAISE EXCEPTION 'PIN_INVALIDO'; END IF;
@@ -127,9 +131,17 @@ BEGIN
   END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION adm_listar_acceso() RETURNS TABLE (operario_id TEXT, dni TEXT, activo BOOLEAN)
+DROP FUNCTION IF EXISTS adm_listar_acceso();
+CREATE OR REPLACE FUNCTION adm_listar_acceso() RETURNS TABLE (operario_id TEXT, dni TEXT, activo BOOLEAN, tiene_pin BOOLEAN)
 LANGUAGE sql SECURITY DEFINER SET search_path = public, extensions AS $$
-  SELECT a.operario_id, a.dni, a.activo FROM asistencia_acceso a
+  SELECT a.operario_id, a.dni, a.activo, (a.pin_hash IS NOT NULL) FROM asistencia_acceso a
+$$;
+
+-- El administrador borra el PIN: el operario crea uno nuevo la próxima vez que entre
+CREATE OR REPLACE FUNCTION adm_reset_pin(p_operario TEXT) RETURNS VOID
+LANGUAGE sql SECURITY DEFINER SET search_path = public, extensions AS $$
+  UPDATE asistencia_acceso SET pin_hash = NULL, intentos = 0, bloqueado_hasta = NULL WHERE operario_id = p_operario;
+  DELETE FROM asistencia_sesion WHERE operario_id = p_operario;
 $$;
 
 -- Marcar/corregir asistencia a mano (p_hora = 'HH:MM', hora de Lima)
@@ -159,6 +171,7 @@ BEGIN
   SELECT * INTO v FROM asistencia_acceso WHERE dni = trim(p_dni);
   IF v.operario_id IS NULL OR NOT v.activo THEN RETURN jsonb_build_object('error', 'CREDENCIALES'); END IF;
   IF v.bloqueado_hasta IS NOT NULL AND v.bloqueado_hasta > now() THEN RETURN jsonb_build_object('error', 'BLOQUEADO'); END IF;
+  IF v.pin_hash IS NULL THEN RETURN jsonb_build_object('error', 'CREAR_PIN'); END IF;
   IF v.pin_hash <> crypt(COALESCE(p_pin, ''), v.pin_hash) THEN
     UPDATE asistencia_acceso
        SET intentos = CASE WHEN intentos + 1 >= 5 THEN 0 ELSE intentos + 1 END,
@@ -171,6 +184,19 @@ BEGIN
   v_token := encode(gen_random_bytes(24), 'hex');
   INSERT INTO asistencia_sesion VALUES (v_token, v.operario_id, now() + interval '30 days');
   RETURN jsonb_build_object('token', v_token, 'operario_id', v.operario_id, 'nombre', asist_nombre_op(v.operario_id));
+END $$;
+
+-- Primer ingreso: el operario (con su DNI ya registrado) crea su PIN de 4 dígitos.
+-- Solo funciona mientras el PIN esté pendiente; después entra con op_login.
+CREATE OR REPLACE FUNCTION op_crear_pin(p_dni TEXT, p_pin TEXT) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE v asistencia_acceso%ROWTYPE;
+BEGIN
+  IF COALESCE(p_pin, '') !~ '^[0-9]{4}$' THEN RETURN jsonb_build_object('error', 'PIN_INVALIDO'); END IF;
+  SELECT * INTO v FROM asistencia_acceso WHERE dni = trim(p_dni);
+  IF v.operario_id IS NULL OR NOT v.activo OR v.pin_hash IS NOT NULL THEN RETURN jsonb_build_object('error', 'CREDENCIALES'); END IF;
+  UPDATE asistencia_acceso SET pin_hash = crypt(p_pin, gen_salt('bf')), intentos = 0, bloqueado_hasta = NULL WHERE operario_id = v.operario_id;
+  RETURN op_login(p_dni, p_pin);
 END $$;
 
 CREATE OR REPLACE FUNCTION op_logout(p_token TEXT) RETURNS VOID
@@ -257,7 +283,7 @@ END $$;
 
 -- Permisos: solo las funciones públicas necesarias
 GRANT EXECUTE ON FUNCTION adm_qr_token(), adm_rotar_qr(), adm_hora_limite(TEXT), adm_set_acceso(TEXT, TEXT, TEXT, BOOLEAN),
-  adm_listar_acceso(), adm_marcar_asistencia(TEXT, TEXT, DATE, TEXT), adm_borrar_asistencia(UUID),
+  adm_listar_acceso(), adm_reset_pin(TEXT), op_crear_pin(TEXT, TEXT), adm_marcar_asistencia(TEXT, TEXT, DATE, TEXT), adm_borrar_asistencia(UUID),
   op_login(TEXT, TEXT), op_logout(TEXT), op_yo(TEXT), op_registrar(TEXT, TEXT), op_historial(TEXT, DATE), op_mis_servicios(TEXT, DATE)
   TO anon, authenticated;
 REVOKE EXECUTE ON FUNCTION asist_op_de_sesion(TEXT), asist_nombre_op(TEXT) FROM anon, authenticated, PUBLIC;

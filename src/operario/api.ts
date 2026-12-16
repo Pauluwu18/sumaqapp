@@ -27,10 +27,20 @@ const call = async <T>(fn: string, args: Record<string, unknown>): Promise<T> =>
   return data as T;
 };
 
+/** El DNI está registrado pero aún no tiene PIN: hay que pedirle que cree uno */
+export class FaltaCrearPin extends Error {}
+
 export const login = async (dni: string, pin: string): Promise<Sesion> => {
   const r = await call<any>('op_login', { p_dni: dni, p_pin: pin });
+  if (r?.error === 'CREAR_PIN') throw new FaltaCrearPin('Crea tu PIN');
   if (r?.error === 'BLOQUEADO') throw new Error('Demasiados intentos. Espera 15 minutos.');
   if (r?.error) throw new Error('DNI o PIN incorrecto.');
+  return r as Sesion;
+};
+export const crearPin = async (dni: string, pin: string): Promise<Sesion> => {
+  const r = await call<any>('op_crear_pin', { p_dni: dni, p_pin: pin });
+  if (r?.error === 'PIN_INVALIDO') throw new Error('El PIN debe tener 4 números.');
+  if (r?.error) throw new Error('No se pudo crear el PIN. Pide a tu administrador que revise tu DNI.');
   return r as Sesion;
 };
 export const logout = (token: string) => call<void>('op_logout', { p_token: token }).catch(() => undefined);

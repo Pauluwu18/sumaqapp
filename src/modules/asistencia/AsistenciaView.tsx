@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { Clock, Download, KeyRound, Printer, RefreshCw, Trash2, UserCheck, AlertCircle, Check } from 'lucide-react';
 import { Operario } from '../../types';
 import {
-  Asistencia, AccesoOperario, URL_APP_OPERARIO, borrarAsistencia, guardarAcceso, guardarHoraLimite, horaLima, hoyLima,
+  Asistencia, AccesoOperario, URL_APP_OPERARIO, borrarAsistencia, guardarAcceso, resetearPin, guardarHoraLimite, horaLima, hoyLima,
   listarAccesos, listarAsistencias, marcarAsistencia, obtenerHoraLimite, obtenerTokenQR, rotarQR, urlDelQR
 } from '../../integrations/supabase-main/asistencia';
 
@@ -151,7 +151,7 @@ export const AsistenciaView: React.FC<{ personas: Operario[] }> = ({ personas })
       {/* Accesos */}
       <div className="rounded-2xl border border-[#252D38] bg-[#111418] p-4 space-y-2.5">
         <h3 className="text-sm font-black text-[#F0F4F8] flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-amber-400" />Accesos a la app del operario</h3>
-        <p className="text-[11px] text-[#8A9BB0]">Cada operario entra con su DNI y un PIN de 4 dígitos que tú le asignas.</p>
+        <p className="text-[11px] text-[#8A9BB0]">Registra el DNI de cada operario. En su primer ingreso, él mismo crea su PIN de 4 números (o puedes ponérselo tú).</p>
         {activos.map(p => {
           const ac = accesos.find(x => x.operario_id === p.id);
           const abierto = editAcceso === p.id;
@@ -160,7 +160,7 @@ export const AsistenciaView: React.FC<{ personas: Operario[] }> = ({ personas })
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-[#F0F4F8] truncate">{nombreDe(p)}</p>
-                  <p className={`text-[11px] ${ac ? 'text-emerald-400' : 'text-[#8A9BB0]'}`}>{ac ? `Acceso activo · DNI ${ac.dni}` : 'Sin acceso'}</p>
+                  <p className={`text-[11px] ${ac ? 'text-emerald-400' : 'text-[#8A9BB0]'}`}>{ac ? `DNI ${ac.dni} · ${ac.tiene_pin ? 'Acceso activo' : 'Esperando que cree su PIN'}` : 'Sin acceso'}</p>
                 </div>
                 <button onClick={() => { setEditAcceso(abierto ? null : p.id); setDniIn(ac?.dni || p.dni || ''); setPinIn(''); }}
                   className="px-2.5 py-1.5 rounded-lg bg-[#0A0E11] border border-[#2E3847] text-[11px] font-bold text-amber-300">{ac ? 'Cambiar' : 'Crear'}</button>
@@ -169,9 +169,13 @@ export const AsistenciaView: React.FC<{ personas: Operario[] }> = ({ personas })
                 <div className="flex gap-2 flex-wrap">
                   <input value={dniIn} onChange={e => setDniIn(e.target.value.replace(/\D/g, '').slice(0, 8))} inputMode="numeric" placeholder="DNI (8 dígitos)"
                     className="flex-1 min-w-[120px] bg-[#0A0E11] border border-[#252D38] rounded-lg px-2 py-2 text-xs text-[#F0F4F8]" />
-                  <input value={pinIn} onChange={e => setPinIn(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder={ac ? 'PIN nuevo (opcional)' : 'PIN (4 dígitos)'}
+                  <input value={pinIn} onChange={e => setPinIn(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder="PIN (opcional)"
                     className="flex-1 min-w-[120px] bg-[#0A0E11] border border-[#252D38] rounded-lg px-2 py-2 text-xs text-[#F0F4F8]" />
-                  <button onClick={() => guardarAccesoOp(p)} className="px-3 py-2 rounded-lg bg-amber-500 text-slate-950 text-xs font-black">Guardar</button>
+                  <button onClick={() => guardarAccesoOp(p)} disabled={dniIn.length !== 8} className="px-3 py-2 rounded-lg bg-amber-500 text-slate-950 text-xs font-black disabled:opacity-40">Guardar</button>
+                  {ac?.tiene_pin && (
+                    <button onClick={() => window.confirm('Se borra su PIN y creará uno nuevo al entrar. ¿Continuar?') && tryDo(async () => { await resetearPin(p.id); setAccesos(await listarAccesos()); setEditAcceso(null); }, 'PIN restablecido')}
+                      className="px-3 py-2 rounded-lg bg-[#0A0E11] border border-[#2E3847] text-amber-300 text-xs font-bold">Restablecer PIN</button>
+                  )}
                 </div>
               )}
             </div>

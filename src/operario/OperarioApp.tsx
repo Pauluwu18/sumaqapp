@@ -5,7 +5,7 @@ import {
   QrCode, RefreshCw, Users, Wallet, Briefcase, AlertCircle, Truck
 } from 'lucide-react';
 import {
-  ErrorSesion, FilaHistorial, ServicioOp, Sesion, Yo, historial, login, logout, misServicios, registrar, yo
+  ErrorSesion, FaltaCrearPin, FilaHistorial, ServicioOp, Sesion, Yo, crearPin, historial, login, logout, misServicios, registrar, yo
 } from './api';
 
 const CLAVE_SESION = 'sumaq_operario_sesion';
@@ -73,12 +73,21 @@ const TEXTO_ESTADO: Record<string, string> = { PENDIENTE: 'Pendiente', EN_CAMINO
 const Login: React.FC<{ onOk: (s: Sesion) => void }> = ({ onOk }) => {
   const [dni, setDni] = useState('');
   const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [creando, setCreando] = useState(false);
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(''); setCargando(true);
-    try { onOk(await login(dni, pin)); } catch (err: any) { setError(err.message || 'No se pudo ingresar'); }
+    setError('');
+    if (creando && pin !== pin2) { setError('Los dos PIN no coinciden.'); return; }
+    setCargando(true);
+    try {
+      onOk(creando ? await crearPin(dni, pin) : await login(dni, pin));
+    } catch (err: any) {
+      if (err instanceof FaltaCrearPin) { setCreando(true); setPin(''); setPin2(''); }
+      else setError(err.message || 'No se pudo ingresar');
+    }
     setCargando(false);
   };
   return (
@@ -87,16 +96,21 @@ const Login: React.FC<{ onOk: (s: Sesion) => void }> = ({ onOk }) => {
         <img src="../logo-sumaq.png" alt="" className="h-14 mx-auto" onError={e => ((e.target as HTMLImageElement).style.display = 'none')} />
         <div className="text-center">
           <h1 className="text-xl font-black text-[#F0F4F8]">SUMAQ Operario</h1>
-          <p className="text-xs text-[#8A9BB0]">Ingresa con tu DNI y tu PIN</p>
+          <p className="text-xs text-[#8A9BB0]">{creando ? 'Es tu primera vez: crea tu PIN personal de 4 números' : 'Ingresa con tu DNI y tu PIN'}</p>
         </div>
         <input value={dni} onChange={e => setDni(e.target.value.replace(/\D/g, '').slice(0, 8))} inputMode="numeric" placeholder="DNI (8 dígitos)"
           className="w-full bg-[#0A0E11] border border-[#252D38] rounded-xl px-4 py-3 text-[#F0F4F8] text-base" />
-        <input value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" placeholder="PIN (4 dígitos)"
+        <input value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" placeholder={creando ? 'Crea tu PIN (4 dígitos)' : 'PIN (4 dígitos)'}
           className="w-full bg-[#0A0E11] border border-[#252D38] rounded-xl px-4 py-3 text-[#F0F4F8] text-base" />
+        {creando && (
+          <input value={pin2} onChange={e => setPin2(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" placeholder="Repite tu PIN"
+            className="w-full bg-[#0A0E11] border border-[#252D38] rounded-xl px-4 py-3 text-[#F0F4F8] text-base" />
+        )}
         {error && <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded-xl p-2.5">{error}</p>}
-        <button disabled={cargando || dni.length !== 8 || pin.length !== 4}
-          className="w-full py-3 rounded-xl bg-[#00CED1] text-slate-950 font-black disabled:opacity-40">{cargando ? 'Ingresando…' : 'Ingresar'}</button>
-        <p className="text-[11px] text-[#8A9BB0] text-center">¿No tienes acceso? Pídeselo a tu administrador.</p>
+        <button disabled={cargando || dni.length !== 8 || pin.length !== 4 || (creando && pin2.length !== 4)}
+          className="w-full py-3 rounded-xl bg-[#00CED1] text-slate-950 font-black disabled:opacity-40">{cargando ? 'Ingresando…' : creando ? 'Crear PIN e ingresar' : 'Ingresar'}</button>
+        {creando && <button type="button" onClick={() => { setCreando(false); setPin(''); setPin2(''); setError(''); }} className="w-full text-xs text-[#8A9BB0] font-bold">Volver</button>}
+        <p className="text-[11px] text-[#8A9BB0] text-center">¿No puedes entrar? Pídele a tu administrador que registre tu DNI.</p>
       </form>
     </div>
   );
