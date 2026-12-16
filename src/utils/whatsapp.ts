@@ -74,13 +74,8 @@ const armarMensajeAgenda = (svc: ServicioAgenda, destino: 'operario' | 'cliente'
     }
   }
 
-  // Formateo de precio con posible descuento tachado
-  const precioFinalStr = formatearPrecioLimpio(svc.precio_final);
-  let precioTexto = precioFinalStr;
-  if (svc.descuento && svc.descuento > 0) {
-    const subtotal = (Number(svc.precio_final) || 0) + Number(svc.descuento);
-    precioTexto = `~${formatearPrecioLimpio(subtotal)}~ ${precioFinalStr}`;
-  }
+  // Solo el precio final: la plantilla nunca muestra el descuento (ej. "Precio 🏷️: S/180")
+  const precioTexto = formatearPrecioLimpio(svc.precio_final);
 
   // Método de pago: al operario "Yape o Plin"; al cliente "Yape / Plin o efectivo"
   let metodoPago: string = svc.metodo_pago;
