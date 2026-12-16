@@ -7,6 +7,9 @@ import { getMainSupabase } from './client';
 // la distancia aproximada por distrito.
 // =========================================================================
 
+// Nombre de la función en la URL de Supabase (en tu proyecto quedó como "clever-api")
+const FUNCION_UBICACION = 'clever-api';
+
 export type Coords = { lat: number; lng: number };
 
 const LS_COORDS = 'sumaq_coords_links';
@@ -55,7 +58,7 @@ export const resolverCoordenadas = async (link: string): Promise<Coords | null> 
   const supa = getMainSupabase();
   if (!supa) return null;
   try {
-    const { data, error } = await supa.functions.invoke('ubicacion', { body: { accion: 'coords', link: limpio } });
+    const { data, error } = await supa.functions.invoke(FUNCION_UBICACION, { body: { accion: 'coords', link: limpio } });
     if (error) throw error;
     const c = typeof data?.lat === 'number' && typeof data?.lng === 'number' ? { lat: data.lat, lng: data.lng } : null;
     // Solo se recuerda lo encontrado: si falló, se vuelve a intentar la próxima vez
@@ -89,7 +92,7 @@ export const matrizDistancias = async (puntos: Coords[]): Promise<MatrizDistanci
   const supa = getMainSupabase();
   if (!supa) return null;
   try {
-    const { data, error } = await supa.functions.invoke('ubicacion', {
+    const { data, error } = await supa.functions.invoke(FUNCION_UBICACION, {
       body: { accion: 'matriz', puntos: puntos.map(p => [p.lat, p.lng]) }
     });
     if (error || !Array.isArray(data?.km)) throw error || new Error('Respuesta sin km');
@@ -135,7 +138,7 @@ export const rutaPorCalles = async (puntos: Coords[]): Promise<RutaPorCalles | n
   const supa = getMainSupabase();
   if (!supa) return null;
   try {
-    const { data, error } = await supa.functions.invoke('ubicacion', {
+    const { data, error } = await supa.functions.invoke(FUNCION_UBICACION, {
       body: { accion: 'ruta', puntos: puntos.map(p => [p.lat, p.lng]) }
     });
     if (error || !Array.isArray(data?.coords) || !Array.isArray(data?.tramos)) throw error || new Error('Respuesta sin ruta');

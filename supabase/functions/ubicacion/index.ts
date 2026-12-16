@@ -88,7 +88,7 @@ const resolverLink = async (link: string): Promise<[number, number] | null> => {
 };
 
 const matriz = async (puntos: [number, number][]) => {
-  const res = await fetch('https://api.openrouteservice.org/v2/matrix/driving-car', {
+  const res = await fetch('https://api.heigit.org/openrouteservice/v2/matrix/driving-car', {
     method: 'POST',
     headers: { Authorization: ORS_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -106,7 +106,7 @@ const matriz = async (puntos: [number, number][]) => {
 };
 
 const ruta = async (puntos: [number, number][]) => {
-  const res = await fetch('https://api.openrouteservice.org/v2/directions/driving-car/geojson', {
+  const res = await fetch('https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson', {
     method: 'POST',
     headers: { Authorization: ORS_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ coordinates: puntos.map(([lat, lng]) => [lng, lat]), units: 'km', instructions: false })
