@@ -4,7 +4,8 @@ import {
   Save, AlertTriangle, Truck, Sparkles 
 } from 'lucide-react';
 import { ServicioAgenda, TurnoHorario, Vehiculo } from '../../types';
-import { updateServicio, getVansPersonalizadas, VANS_DEFAULT } from '../../integrations/supabase-main/services';
+import { updateServicio, getVansPersonalizadas, VANS_DEFAULT, getCatalogoPersonalizado, getPagoPorPunto } from '../../integrations/supabase-main/services';
+import { puntosDeServicio } from '../../utils/puntos';
 import { HORAS_POR_TURNO, TURNOS, normalizarTurno } from '../../utils/businessRules';
 
 interface EditServiceModalProps {
@@ -24,6 +25,10 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
   const [direccion, setDireccion] = useState<string>(servicio.direccion);
   const [linkMaps, setLinkMaps] = useState<string>(servicio.link_maps || '');
   const [precioFinal, setPrecioFinal] = useState<string>(String(servicio.precio_final));
+  // Puntos para el sueldo del operario: los fijados a mano o, si no hay, los del catálogo
+  const puntosCalculados = puntosDeServicio({ ...servicio, puntos_manual: undefined }, getCatalogoPersonalizado());
+  const [puntos, setPuntos] = useState<string>(String(servicio.puntos_manual ?? puntosCalculados));
+  const [puntosEditados, setPuntosEditados] = useState<'igual' | 'manual' | 'auto'>('igual');
   const [comentarios, setComentarios] = useState<string>(servicio.comentarios || '');
   const [telefono, setTelefono] = useState<string>(servicio.telefono || '');
   const [telefonoSecundario, setTelefonoSecundario] = useState<string>(servicio.telefono_secundario || '');
@@ -75,7 +80,10 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
         es_taxi: movilidad.toUpperCase().includes('TAXI'),
         vehiculo_id: undefined,
         van_nombre: movilidad === 'Sin movilidad' ? '' : movilidad,
-        comentarios: comentarios.trim()
+        comentarios: comentarios.trim(),
+        // Solo se tocan los puntos si se cambiaron aquí ('auto' = volver a calcularlos)
+        ...(puntosEditados === 'manual' ? { puntos_manual: Math.max(0, Number(puntos) || 0) } : {}),
+        ...(puntosEditados === 'auto' ? { puntos_manual: undefined } : {})
       });
 
       onSuccess();
@@ -277,6 +285,33 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
               onChange={(e) => setPrecioFinal(e.target.value)}
               className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-[#00CED1] disabled:opacity-50 focus:outline-none"
             />
+          </div>
+
+          {/* Puntos para el operario (sueldo = puntos × pago por punto) */}
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold text-[#8A9BB0] flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-amber-400" />
+              <span>Puntos para el operario:</span>
+              <span className="ml-auto text-amber-400">= S/ {((Number(puntos) || 0) * getPagoPorPunto()).toFixed(2)} de sueldo</span>
+            </label>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.5"
+              value={puntos}
+              onChange={(e) => { setPuntos(e.target.value); setPuntosEditados('manual'); }}
+              className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-amber-400 focus:outline-none"
+            />
+            {(puntosEditados === 'manual' || (puntosEditados === 'igual' && typeof servicio.puntos_manual === 'number')) && (
+              <button
+                type="button"
+                onClick={() => { setPuntos(String(puntosCalculados)); setPuntosEditados('auto'); }}
+                className="text-[10px] font-bold text-[#8A9BB0] underline cursor-pointer"
+              >
+                Puntos puestos a mano · volver al calculado ({puntosCalculados})
+              </button>
+            )}
           </div>
 
                     {/* Movilidad Asignada (Taxi o Van) */}

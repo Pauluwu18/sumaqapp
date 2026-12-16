@@ -17,7 +17,9 @@ const buscarSub = (catalogo: CategoriaCatalogo[], item: ItemServicio): Subcatego
 };
 
 /** Puntos de un servicio agendado = suma de (puntos del ítem × cantidad). */
-export const puntosDeServicio = (s: Pick<ServicioAgenda, 'items' | 'precio_final'>, catalogo: CategoriaCatalogo[]): number => {
+export const puntosDeServicio = (s: Pick<ServicioAgenda, 'items' | 'precio_final'> & { puntos_manual?: number }, catalogo: CategoriaCatalogo[]): number => {
+  // Si se fijaron a mano al agendar o al editar, mandan esos
+  if (typeof s.puntos_manual === 'number' && s.puntos_manual >= 0) return s.puntos_manual;
   const items = s.items || [];
   if (!items.length) return puntosPorDefecto(s.precio_final);
   let total = 0;

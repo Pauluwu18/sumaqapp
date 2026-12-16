@@ -268,12 +268,17 @@ const geoDeTexto = (g: string): { lat?: number; lng?: number } => {
   return m ? { lat: Number(m[1]), lng: Number(m[2]) } : {};
 };
 
-export const encodeMetadataComentarios = (comentarios = '', vanNombre = '', operarioId = '', tel2 = '', geo = ''): string => {
+/** Puntos fijados a mano para el servicio (vacío = se calculan del catálogo) */
+export const ptsTexto = (s?: { puntos_manual?: number } | null): string =>
+  s && typeof s.puntos_manual === 'number' && s.puntos_manual >= 0 ? String(Math.round(s.puntos_manual * 100) / 100) : '';
+
+export const encodeMetadataComentarios = (comentarios = '', vanNombre = '', operarioId = '', tel2 = '', geo = '', pts = ''): string => {
   const cleanCom = (comentarios || '')
     .replace(/\[VAN:[^\]]*\]\s*/g, '')
     .replace(/\[OP:[^\]]*\]\s*/g, '')
     .replace(/\[TEL2:[^\]]*\]\s*/g, '')
     .replace(/\[GEO:[^\]]*\]\s*/g, '')
+    .replace(/\[PTS:[^\]]*\]\s*/g, '')
     .trim();
 
   const parts: string[] = [];
@@ -281,6 +286,7 @@ export const encodeMetadataComentarios = (comentarios = '', vanNombre = '', oper
   if (operarioId) parts.push(`[OP:${operarioId}]`);
   if (tel2) parts.push(`[TEL2:${tel2}]`);
   if (geo) parts.push(`[GEO:${geo}]`);
+  if (pts) parts.push(`[PTS:${pts}]`);
   if (cleanCom) parts.push(cleanCom);
 
   return parts.join(' ').trim();
@@ -317,11 +323,19 @@ export const decodeMetadataComentarios = (comentarios = '') => {
     clean = clean.replace(/\[GEO:[^\]]*\]\s*/g, '');
   }
 
+  let pts = '';
+  const ptsMatch = clean.match(/\[PTS:([^\]]+)\]/);
+  if (ptsMatch) {
+    pts = ptsMatch[1].trim();
+    clean = clean.replace(/\[PTS:[^\]]*\]\s*/g, '');
+  }
+
   return {
     vanNombre,
     operarioId,
     tel2,
     geo,
+    pts,
     comentarios: clean.trim()
   };
 };
@@ -345,7 +359,7 @@ const setLocalServices = (list: ServicioAgenda[]) => {
 // =========================================================================
 // Convierte una fila de servicios_agenda al modelo de la app (compartido por las consultas)
 const mapServicioRemoto = (item: any, allOperators: Operario[]): ServicioAgenda => {
-  const { vanNombre: decVan, operarioId: decOp, tel2: decTel2, geo: decGeo, comentarios: cleanCom } = decodeMetadataComentarios(item.comentarios);
+  const { vanNombre: decVan, operarioId: decOp, tel2: decTel2, geo: decGeo, pts: decPts, comentarios: cleanCom } = decodeMetadataComentarios(item.comentarios);
   const vanNombre = decVan || (item.es_taxi ? 'TAXI 1' : 'Sin movilidad');
   const opIds = decOp ? [decOp] : [];
   const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
@@ -355,6 +369,7 @@ const mapServicioRemoto = (item: any, allOperators: Operario[]): ServicioAgenda 
     horario: normalizarTurno(item.horario),
     telefono_secundario: decTel2 || item.telefono_secundario || '',
     ...geoDeTexto(decGeo),
+    ...(decPts !== '' && !isNaN(Number(decPts)) ? { puntos_manual: Number(decPts) } : {}),
     van_nombre: vanNombre,
     operario_ids: opIds,
     operarios: operariosAsignados,
@@ -515,7 +530,8 @@ export const saveServicioAgenda = async (
     van, 
     opId, 
     servicioData.telefono_secundario,
-    geoTexto(servicioData)
+    geoTexto(servicioData),
+    ptsTexto(servicioData)
   );
 
   // Columnas exactas de la tabla servicios_agenda en Supabase
@@ -647,7 +663,7 @@ export const updateServicioOperario = async (
   const van = item?.van_nombre || (item?.es_taxi ? 'TAXI 1' : 'Sin movilidad');
   const dec = decodeMetadataComentarios(item?.comentarios);
   const tel2 = item?.telefono_secundario || dec.tel2;
-  const newComentarios = encodeMetadataComentarios(dec.comentarios, van, operarioId, tel2, geoTexto(item) || dec.geo);
+  const newComentarios = encodeMetadataComentarios(dec.comentarios, van, operarioId, tel2, geoTexto(item) || dec.geo, ptsTexto(item) || dec.pts);
 
   if (supa && !servicioId.startsWith('srv-')) {
     try {
@@ -677,7 +693,7 @@ export const updateServicioMovilidad = async (servicioId: string, vanNombre: str
   const opId = item?.operario_ids?.[0] || item?.operario_id || '';
   const dec = decodeMetadataComentarios(item?.comentarios);
   const tel2 = item?.telefono_secundario || dec.tel2;
-  const newComentarios = encodeMetadataComentarios(dec.comentarios, vanNombre, opId, tel2, geoTexto(item) || dec.geo);
+  const newComentarios = encodeMetadataComentarios(dec.comentarios, vanNombre, opId, tel2, geoTexto(item) || dec.geo, ptsTexto(item) || dec.pts);
 
   if (supa && !servicioId.startsWith('srv-')) {
     try {
@@ -740,7 +756,11 @@ export const updateServicio = async (
   const geo = updates.lat !== undefined || updates.lng !== undefined
     ? geoTexto(updates)
     : linkCambio ? '' : (geoTexto(current) || currentDec.geo);
-  const newComentarios = encodeMetadataComentarios(rawCom, van, opId, tel2, geo);
+  // Puntos a mano: los nuevos si vienen (null = volver a calcular del catálogo)
+  const pts = 'puntos_manual' in updates
+    ? ptsTexto(updates as { puntos_manual?: number })
+    : (ptsTexto(current) || currentDec.pts);
+  const newComentarios = encodeMetadataComentarios(rawCom, van, opId, tel2, geo, pts);
 
   const dbUpdates: any = {};
   if (updates.servicio_detalle !== undefined) dbUpdates.servicio_detalle = updates.servicio_detalle;
@@ -763,7 +783,7 @@ export const updateServicio = async (
   // Los metadatos (operario, movilidad, tel. 2, ubicación) viven en "comentarios": solo se reescriben
   // si el cambio los toca. Así un cambio de estado no pisa una asignación hecha desde otro celular.
   const tocaMetadatos = ['comentarios', 'van_nombre', 'es_taxi', 'operario_ids', 'operario_id', 'telefono_secundario', 'lat', 'lng', 'link_maps']
-    .some(k => (updates as Record<string, unknown>)[k] !== undefined);
+    .some(k => (updates as Record<string, unknown>)[k] !== undefined) || 'puntos_manual' in updates;
   if (tocaMetadatos) dbUpdates.comentarios = newComentarios;
 
   if (supa && !id.startsWith('srv-')) {
@@ -783,6 +803,7 @@ export const updateServicio = async (
       delete current.lng;
     }
     Object.assign(current, updates);
+    if ('puntos_manual' in updates && typeof updates.puntos_manual !== 'number') delete current.puntos_manual;
     setLocalServices(list);
   }
   notifyServiciosChange();

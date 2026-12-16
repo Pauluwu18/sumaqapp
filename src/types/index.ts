@@ -34,6 +34,8 @@ export interface ServicioAgenda {
   /** Coordenadas exactas sacadas del link de Maps (si se pudieron leer) */
   lat?: number;
   lng?: number;
+  /** Puntos de sueldo fijados a mano para este servicio (si no hay, se calculan de los ítems/catálogo) */
+  puntos_manual?: number;
   fecha: string; // 'YYYY-MM-DD'
   horario: TurnoHorario;
   hora_estimada?: string; // ej. '09:30 AM'

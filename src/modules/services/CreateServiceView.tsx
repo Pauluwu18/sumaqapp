@@ -17,6 +17,7 @@ import {
   CANALES_DEFAULT, 
   CATALOGO_DEFAULT,
   getCatalogoPersonalizado, 
+  getPagoPorPunto,
   getVansPersonalizadas,
   VANS_DEFAULT, 
   DISTRITOS_LIMA 
@@ -30,7 +31,7 @@ import {
   corteAsignacionYaPaso, 
   formatMontoSoles 
 } from '../../utils/businessRules';
-import { puntosDeSubcategoria } from '../../utils/puntos';
+import { puntosDeSubcategoria, puntosDeServicio } from '../../utils/puntos';
 import { sugerirOperarios, sugerirDistanciaActiva, coordenadasDelDia, type DistanciaReal } from '../../utils/sugerenciaOperarios';
 import { resolverCoordenadas, matrizDistancias, type Coords, type MatrizDistancias } from '../../integrations/supabase-main/ubicacion';
 import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
@@ -286,8 +287,18 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   }, [items]);
 
   const descNumber = Number(descuento) || 0;
-  const descuentoAplicado = Math.min(Math.max(descNumber, 0), subtotal);
-  const total = Math.max(0, subtotal - descuentoAplicado);
+  const descuentoItems = Math.min(Math.max(descNumber, 0), subtotal);
+  const totalCalculado = Math.max(0, subtotal - descuentoItems);
+
+  // Total y puntos se pueden fijar a mano (null = se calculan solos)
+  const [totalManual, setTotalManual] = useState<string | null>(null);
+  const [puntosManual, setPuntosManual] = useState<string | null>(null);
+  const total = totalManual !== null ? Math.max(0, Number(totalManual) || 0) : totalCalculado;
+  // Si el total a mano es menor que los ítems, la diferencia queda como descuento
+  const descuentoAplicado = totalManual !== null ? Math.max(0, Math.round((subtotal - total) * 100) / 100) : descuentoItems;
+  const puntosCalculados = puntosDeServicio({ items, precio_final: total }, catalogo);
+  const puntos = puntosManual !== null ? Math.max(0, Number(puntosManual) || 0) : puntosCalculados;
+  const pagoPorPunto = getPagoPorPunto();
 
   const toggleOperario = (id: string) => {
     setOperariosSeleccionados(prev => 
@@ -350,6 +361,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         items: items.map(it => ({ ...it, valor_editable: Number(it.valor_editable) || 1 })),
         precio_final: total,
         descuento: descuentoAplicado,
+        ...(puntosManual !== null ? { puntos_manual: puntos } : {}),
         metodo_pago: metodoPago,
         es_taxi: esTaxi,
         vehiculo_id: esTaxi ? undefined : vehiculoId || undefined,
@@ -908,10 +920,50 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                 <span>- S/ {formatMontoSoles(descuentoAplicado)}</span>
               </div>
             )}
-            <div className="flex justify-between text-base font-black text-[#F0F4F8] pt-1 border-t border-[#252D38]">
+            <div className="flex items-center justify-between gap-2 text-base font-black text-[#F0F4F8] pt-1.5 border-t border-[#252D38]">
               <span>Total a cobrar:</span>
-              <span className="text-[#00CED1]">S/ {formatMontoSoles(total)}</span>
+              <span className="flex items-center gap-1 text-[#00CED1]">
+                S/
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="1"
+                  aria-label="Total a cobrar"
+                  value={totalManual ?? String(Math.round(totalCalculado * 100) / 100)}
+                  onChange={e => setTotalManual(e.target.value)}
+                  className={`w-28 px-2 py-1 text-right text-base font-black bg-[#181D22] border rounded-lg text-[#00CED1] focus:outline-none ${totalManual !== null ? 'border-[#00CED1]' : 'border-[#2E3847]'}`}
+                />
+              </span>
             </div>
+            {totalManual !== null && (
+              <button type="button" onClick={() => setTotalManual(null)} className="text-[10px] font-bold text-[#8A9BB0] underline cursor-pointer">
+                Total editado a mano · volver al calculado (S/ {formatMontoSoles(totalCalculado)})
+              </button>
+            )}
+
+            {/* Puntos que gana el operario por este servicio (para su sueldo) */}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#252D38]">
+              <span className="text-xs font-bold text-[#8A9BB0]">
+                Puntos para el operario
+                <span className="block text-[10px] font-semibold text-amber-400">= S/ {formatMontoSoles(puntos * pagoPorPunto)} de sueldo</span>
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.5"
+                aria-label="Puntos para el operario"
+                value={puntosManual ?? String(puntosCalculados)}
+                onChange={e => setPuntosManual(e.target.value)}
+                className={`w-20 px-2 py-1 text-right text-sm font-black bg-[#181D22] border rounded-lg text-amber-400 focus:outline-none ${puntosManual !== null ? 'border-amber-400' : 'border-[#2E3847]'}`}
+              />
+            </div>
+            {puntosManual !== null && (
+              <button type="button" onClick={() => setPuntosManual(null)} className="text-[10px] font-bold text-[#8A9BB0] underline cursor-pointer">
+                Puntos editados a mano · volver al calculado ({puntosCalculados})
+              </button>
+            )}
           </div>
         </div>
 
