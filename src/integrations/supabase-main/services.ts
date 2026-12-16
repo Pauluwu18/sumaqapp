@@ -60,11 +60,11 @@ export const CATALOGO_DEFAULT: CategoriaCatalogo[] = [
     nombre: 'Colchones',
     icono: 'Bed',
     subcategorias: [
-      { id: 'sub-colchon-2p', categoria_id: 'cat-colchones', nombre: 'Colchón 2 Plazas', tipo_medida: 'unidad', precio_sugerido: 90.0 },
-      { id: 'sub-colchon-queen', categoria_id: 'cat-colchones', nombre: 'Colchón Queen', tipo_medida: 'unidad', precio_sugerido: 110.0 },
-      { id: 'sub-colchon-king', categoria_id: 'cat-colchones', nombre: 'Colchón King', tipo_medida: 'unidad', precio_sugerido: 130.0 },
-      { id: 'sub-colchon-15p', categoria_id: 'cat-colchones', nombre: 'Colchón 1.5 Plazas', tipo_medida: 'unidad', precio_sugerido: 75.0 },
-      { id: 'sub-colchon-1p', categoria_id: 'cat-colchones', nombre: 'Colchón 1 Plaza', tipo_medida: 'unidad', precio_sugerido: 60.0 }
+      { id: 'sub-colchon-2p', categoria_id: 'cat-colchones', nombre: 'Colchón 2 Plazas', tipo_medida: 'unidad', precio_sugerido: 90.0, etiquetas: ['2plz', '2 plz', 'matrimonial', 'colchon doble'] },
+      { id: 'sub-colchon-queen', categoria_id: 'cat-colchones', nombre: 'Colchón Queen', tipo_medida: 'unidad', precio_sugerido: 110.0, etiquetas: ['queen', 'colchon 2.5 plazas'] },
+      { id: 'sub-colchon-king', categoria_id: 'cat-colchones', nombre: 'Colchón King', tipo_medida: 'unidad', precio_sugerido: 130.0, etiquetas: ['king', 'colchon 3 plazas'] },
+      { id: 'sub-colchon-15p', categoria_id: 'cat-colchones', nombre: 'Colchón 1.5 Plazas', tipo_medida: 'unidad', precio_sugerido: 75.0, etiquetas: ['1.5plz', '1.5 plz', 'plaza y media', '1 1/2 plaza'] },
+      { id: 'sub-colchon-1p', categoria_id: 'cat-colchones', nombre: 'Colchón 1 Plaza', tipo_medida: 'unidad', precio_sugerido: 60.0, etiquetas: ['1plz', '1 plz', 'colchon individual', 'una plaza'] }
     ]
   },
   {
@@ -73,7 +73,7 @@ export const CATALOGO_DEFAULT: CategoriaCatalogo[] = [
     icono: 'Layers',
     subcategorias: [
       { id: 'sub-alfombra-dec', categoria_id: 'cat-alfombras', nombre: 'Alfombra Decorativa', tipo_medida: 'unidad', precio_sugerido: 80.0 },
-      { id: 'sub-alfombra-m2', categoria_id: 'cat-alfombras', nombre: 'Alfombra por m2', tipo_medida: 'm2', precio_sugerido: 18.0 }
+      { id: 'sub-alfombra-m2', categoria_id: 'cat-alfombras', nombre: 'Alfombra por m2', tipo_medida: 'm2', precio_sugerido: 18.0, etiquetas: ['alfombra m2', 'alfombra metros'] }
     ]
   },
   {
@@ -127,7 +127,42 @@ export const saveCatalogoPersonalizado = (catalogo: CategoriaCatalogo[]) => {
   publicarConfig('catalogo_servicios', catalogo);
 };
 
-export const addServicioToCatalog = (categoriaNombre: string, subcategoriaNombre: string, precio: number, puntos?: number) => {
+/** Etiquetas limpias: minúsculas, sin espacios dobles, sin repetidas ni vacías */
+export const limpiarEtiquetas = (lista: string[]): string[] => {
+  const vistas = new Set<string>();
+  const res: string[] = [];
+  for (const e of lista) {
+    const t = e.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (t && t.length <= 60 && !vistas.has(t)) { vistas.add(t); res.push(t); }
+  }
+  return res.slice(0, 30);
+};
+
+/**
+ * Aprende una forma de escribir un servicio: si en Agenda rápida reconoció mal un ítem y lo corrigieron,
+ * lo que venía escrito queda como etiqueta del servicio correcto (y se quita del que eligió mal).
+ */
+export const aprenderEtiqueta = (subcategoriaId: string, texto: string, quitarDeId?: string) => {
+  const t = texto.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 60) return;
+  const cats = getCatalogoPersonalizado();
+  let cambio = false;
+  for (const cat of cats) {
+    for (const sub of cat.subcategorias) {
+      if (sub.id === subcategoriaId && !(sub.etiquetas || []).includes(t)) {
+        sub.etiquetas = limpiarEtiquetas([...(sub.etiquetas || []), t]);
+        cambio = true;
+      }
+      if (quitarDeId && sub.id === quitarDeId && (sub.etiquetas || []).includes(t)) {
+        sub.etiquetas = (sub.etiquetas || []).filter(e => e !== t);
+        cambio = true;
+      }
+    }
+  }
+  if (cambio) saveCatalogoPersonalizado(cats);
+};
+
+export const addServicioToCatalog = (categoriaNombre: string, subcategoriaNombre: string, precio: number, puntos?: number, etiquetas?: string[]) => {
   const cats = getCatalogoPersonalizado();
   let cat = cats.find(c => c.nombre.toLowerCase().trim() === categoriaNombre.toLowerCase().trim());
   if (!cat) {
@@ -146,7 +181,8 @@ export const addServicioToCatalog = (categoriaNombre: string, subcategoriaNombre
     nombre: subcategoriaNombre.trim(),
     tipo_medida: 'unidad',
     precio_sugerido: Number(precio) || 0,
-    ...(typeof puntos === 'number' ? { puntos } : {})
+    ...(typeof puntos === 'number' ? { puntos } : {}),
+    ...(etiquetas && etiquetas.length ? { etiquetas: limpiarEtiquetas(etiquetas) } : {})
   });
   saveCatalogoPersonalizado(cats);
   return cats;
@@ -166,7 +202,8 @@ export const updateServicioInCatalog = (
   nuevoNombre: string, 
   nuevoPrecio: number, 
   nuevaCategoria?: string,
-  nuevosPuntos?: number
+  nuevosPuntos?: number,
+  nuevasEtiquetas?: string[]
 ): CategoriaCatalogo[] => {
   const cats = getCatalogoPersonalizado();
   for (const cat of cats) {
@@ -176,6 +213,7 @@ export const updateServicioInCatalog = (
       sub.nombre = nuevoNombre.trim();
       sub.precio_sugerido = Number(nuevoPrecio) || 0;
       if (typeof nuevosPuntos === 'number' && nuevosPuntos >= 0) sub.puntos = nuevosPuntos;
+      if (nuevasEtiquetas) sub.etiquetas = limpiarEtiquetas(nuevasEtiquetas);
 
       if (nuevaCategoria && nuevaCategoria.trim() !== cat.nombre.trim()) {
         cat.subcategorias.splice(idx, 1);

@@ -18,6 +18,7 @@ import {
   CATALOGO_DEFAULT,
   getCatalogoPersonalizado, 
   getPagoPorPunto,
+  aprenderEtiqueta,
   getVansPersonalizadas,
   VANS_DEFAULT, 
   DISTRITOS_LIMA 
@@ -88,7 +89,9 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           tipo_medida: i.sub.tipo_medida,
           valor_editable: i.cantidad,
           precio: precios[k],
-          puntos: puntosDeSubcategoria(i.sub)
+          puntos: puntosDeSubcategoria(i.sub),
+          texto_plantilla: i.frase,
+          sub_reconocido: i.sub.id
         }));
       }
     }
@@ -327,6 +330,21 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
 
     setGuardando(true);
 
+    // Agenda rápida aprende: si corrigieron un ítem reconocido, lo escrito queda como etiqueta del correcto
+    try {
+      for (const it of items) {
+        if (it.texto_plantilla && it.sub_reconocido && it.subcategoria_id && it.subcategoria_id !== it.sub_reconocido) {
+          aprenderEtiqueta(it.subcategoria_id, it.texto_plantilla, it.sub_reconocido);
+        }
+      }
+      // Un solo texto sin reconocer y un solo ítem puesto a mano: ese ítem era lo que decía el texto
+      const sinEnc = desdePlantilla?.sinEncontrar || [];
+      const aMano = items.filter(it => !it.texto_plantilla && it.subcategoria_id);
+      if (sinEnc.length === 1 && aMano.length === 1 && aMano[0].subcategoria_id !== primerSub.id) {
+        aprenderEtiqueta(aMano[0].subcategoria_id!, sinEnc[0].replace(/^\s*\d+\s+/, '').replace(/\s*x\s*\d+\s*$/i, ''));
+      }
+    } catch { /* aprender es opcional */ }
+
     try {
       const empresaActual = EMPRESAS_DEFAULT.find(e => e.id === empresaId);
       const canalActual = CANALES_DEFAULT.find(c => c.id === canalOrigenId);
@@ -358,7 +376,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         horario,
         hora_estimada: horaEstimada,
         servicio_detalle: detalleTexto,
-        items: items.map(it => ({ ...it, valor_editable: Number(it.valor_editable) || 1 })),
+        items: items.map(({ texto_plantilla: _t, sub_reconocido: _s, ...it }) => ({ ...it, valor_editable: Number(it.valor_editable) || 1 })),
         precio_final: total,
         descuento: descuentoAplicado,
         ...(puntosManual !== null ? { puntos_manual: puntos } : {}),

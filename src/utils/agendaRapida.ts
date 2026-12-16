@@ -305,6 +305,8 @@ const fichas = (v: string): string[] =>
 
 export interface ItemLeido {
   texto: string;
+  /** Lo escrito sin la cantidad (ej. "sillas" de "6 sillas"): es lo que se aprende como etiqueta */
+  frase: string;
   sub: SubcategoriaCatalogo;
   cat: CategoriaCatalogo;
   cantidad: number;
@@ -315,24 +317,43 @@ export interface ItemLeido {
 export const emparejarServicios = (texto: string, catalogo: CategoriaCatalogo[]): { items: ItemLeido[]; sinEncontrar: string[] } => {
   const items: ItemLeido[] = [];
   const sinEncontrar: string[] = [];
-  const opciones = catalogo.flatMap(cat => cat.subcategorias.map(sub => ({ cat, sub, f: fichas(sub.nombre) })));
+  // Cada servicio se reconoce por su nombre y por sus etiquetas (otras formas de escribirlo: "2plz", "matrimonial"…)
+  const opciones = catalogo.flatMap(cat =>
+    cat.subcategorias.map(sub => {
+      const variantes = [sub.nombre, ...(sub.etiquetas || [])].map(fichas).filter(f => f.length);
+      return { cat, sub, variantes, frases: new Set(variantes.map(f => f.join(' '))) };
+    })
+  );
 
   for (let parte of texto.split(/\s*\+\s*|\s*,\s*|\n+/).map(x => x.trim()).filter(Boolean)) {
     const buscar = (fs: string[]) => {
       const nums = fs.filter(w => /^\d/.test(w));
+      const frase = fs.join(' ');
+      const puntuar = (f: string[]) => {
+        const oNums = f.filter(w => /^\d/.test(w));
+        // Si los dos traen medida (2 plazas / 1.5 plazas), tienen que coincidir
+        if (nums.length && oNums.length && !nums.some(n => oNums.includes(n))) return 0;
+        const coinciden = fs.filter(w => f.some(x => x === w || (w.length >= 4 && x.startsWith(w)) || (x.length >= 4 && w.startsWith(x)))).length;
+        return coinciden / fs.length + coinciden / (f.length * 10);
+      };
       const puntuados = opciones
         .map(o => {
-          const oNums = o.f.filter(w => /^\d/.test(w));
-          // Si los dos traen medida (2 plazas / 1.5 plazas), tienen que coincidir
-          if (nums.length && oNums.length && !nums.some(n => oNums.includes(n))) return { o, p: 0 };
-          const coinciden = fs.filter(w => o.f.some(x => x === w || (w.length >= 4 && x.startsWith(w)) || (x.length >= 4 && w.startsWith(x)))).length;
-          return { o, p: coinciden / fs.length + coinciden / (o.f.length * 10) };
+          // Igual a una etiqueta (o al nombre) = reconocido sin dudas
+          if (o.frases.has(frase)) return { o, p: 10, v: fs };
+          let p = 0;
+          let v = o.variantes[0];
+          for (const f of o.variantes) {
+            const x = puntuar(f);
+            if (x > p) { p = x; v = f; }
+          }
+          return { o, p, v };
         })
         .filter(x => x.p >= 0.6)
         .sort((a, z) => z.p - a.p);
       return puntuados;
     };
 
+    const original = parte;
     // "silla x6", "sillas x 6", "sillas (6)": la cantidad va al final
     const alFinal = parte.match(/\s*(?:\bx\s*(\d+)|\((\d+)\))\s*$/i);
     if (alFinal) parte = `${alFinal[1] || alFinal[2]} ${parte.slice(0, alFinal.index).trim()}`;
@@ -344,20 +365,24 @@ export const emparejarServicios = (texto: string, catalogo: CategoriaCatalogo[])
     let candidatos = buscar(fs);
     if (area && candidatos.length && candidatos[0].o.sub.tipo_medida === 'm2') {
       const [mejor, segundo] = candidatos;
-      items.push({ texto: parte, sub: mejor.o.sub, cat: mejor.o.cat, cantidad: Number(area[1].replace(',', '.')), dudoso: Boolean(segundo && Math.abs(segundo.p - mejor.p) < 0.0001) });
+      items.push({ texto: original, frase: parte.replace(area[0], ' ').replace(/\s+/g, ' ').trim(), sub: mejor.o.sub, cat: mejor.o.cat, cantidad: Number(area[1].replace(',', '.')), dudoso: Boolean(segundo && Math.abs(segundo.p - mejor.p) < 0.0001) });
       continue;
     }
     // "2 banquetas": el número inicial es la cantidad si el catálogo no lo trae en el nombre
     const inicial = fs[0].match(/^(\d+)$/);
     // "2 colchones 1.5 plz": si hay otro número (la medida), el primero es la cantidad
     const otraMedida = fs.slice(1).some(w => /^\d/.test(w));
-    if (inicial && fs.length > 1 && (otraMedida || !candidatos.length || !candidatos[0].o.f.includes(fs[0]))) {
+    const exacto = candidatos.length > 0 && candidatos[0].p >= 10;
+    // "2 colchones …": número + palabra en plural = cantidad (salvo medidas: "2 plazas", "3 cuerpos")
+    const plural = /^\s*\d+\s+(?!plazas|cuerpos|metros|asientos|piezas)[a-záéíóúñ]+(?:es|s)\b/i.test(parte);
+    if (inicial && fs.length > 1 && !exacto && (otraMedida || plural || !candidatos.length || !candidatos[0].v.includes(fs[0]))) {
       const sinNumero = buscar(fs.slice(1));
       if (sinNumero.length) { candidatos = sinNumero; cantidad = Number(inicial[1]); }
     }
-    if (!candidatos.length) { sinEncontrar.push(parte); continue; }
+    if (!candidatos.length) { sinEncontrar.push(original); continue; }
     const [mejor, segundo] = candidatos;
-    items.push({ texto: parte, sub: mejor.o.sub, cat: mejor.o.cat, cantidad, dudoso: Boolean(segundo && Math.abs(segundo.p - mejor.p) < 0.0001) });
+    const frase = cantidad > 1 ? parte.replace(/^\s*\d+\s*/, '') : parte;
+    items.push({ texto: original, frase: frase.trim(), sub: mejor.o.sub, cat: mejor.o.cat, cantidad, dudoso: Boolean(segundo && Math.abs(segundo.p - mejor.p) < 0.0001) });
   }
   return { items, sinEncontrar };
 };

@@ -16,6 +16,46 @@ import { puntosDeSubcategoria } from '../../utils/puntos';
 import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
 import { formatMontoSoles } from '../../utils/businessRules';
 
+/** Campo de etiquetas: se escriben separadas por coma; se ven como chips y se quitan tocándolas */
+const CampoEtiquetas: React.FC<{ valor: string[]; onChange: (v: string[]) => void }> = ({ valor, onChange }) => {
+  const [texto, setTexto] = useState('');
+  const agregar = (t: string) => {
+    const nuevas = t.split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    if (nuevas.length) onChange([...valor, ...nuevas.filter(n => !valor.includes(n))]);
+    setTexto('');
+  };
+  return (
+    <div className="space-y-1.5">
+      <label className="text-[10px] font-bold text-[#8A9BB0] uppercase">Etiquetas para Agenda rápida:</label>
+      {valor.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {valor.map(e => (
+            <button
+              key={e}
+              type="button"
+              onClick={() => onChange(valor.filter(x => x !== e))}
+              className="px-2 py-0.5 rounded-full bg-[#00CED1]/10 border border-[#00CED1]/40 text-[10px] font-bold text-[#00CED1] cursor-pointer"
+              title="Quitar etiqueta"
+            >
+              {e} ✕
+            </button>
+          ))}
+        </div>
+      )}
+      <input
+        type="text"
+        placeholder="Ej: 2plz, 2 plz, matrimonial"
+        value={texto}
+        onChange={e => (e.target.value.endsWith(',') ? agregar(e.target.value) : setTexto(e.target.value))}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); agregar(texto); } }}
+        onBlur={() => texto.trim() && agregar(texto)}
+        className="w-full px-3 py-2 text-xs bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] placeholder-[#4A5A70] focus:ring-1 focus:ring-[#00CED1] focus:outline-none"
+      />
+      <p className="text-[10px] text-[#5A6D82]">Otras formas en que lo escriben en la plantilla. Separa con coma. Al corregir un ítem en Agenda rápida, se agregan solas.</p>
+    </div>
+  );
+};
+
 const CATEGORIAS_PREDEFINIDAS = [
   'Muebles y Tapices',
   'Colchones',
@@ -30,6 +70,7 @@ interface EditModalState {
   precio: string;
   categoria: string;
   puntos: string;
+  etiquetas: string[];
 }
 
 export const ServicesCatalogView: React.FC = () => {
@@ -39,6 +80,7 @@ export const ServicesCatalogView: React.FC = () => {
   const [nombreServicio, setNombreServicio] = useState<string>('');
   const [precioServicio, setPrecioServicio] = useState<string>('120');
   const [puntosServicio, setPuntosServicio] = useState<string>('1');
+  const [etiquetasServicio, setEtiquetasServicio] = useState<string[]>([]);
   const [pagoPunto, setPagoPunto] = useState<string>(() => String(getPagoPorPunto()));
   const [mensaje, setMensaje] = useState<string>('');
 
@@ -68,8 +110,10 @@ export const ServicesCatalogView: React.FC = () => {
       categoriaSeleccionada.trim(),
       nombreServicio.trim(),
       Number(precioServicio) || 0,
-      Number(puntosServicio) >= 0 ? Number(puntosServicio) : 1
+      Number(puntosServicio) >= 0 ? Number(puntosServicio) : 1,
+      etiquetasServicio
     );
+    setEtiquetasServicio([]);
 
     setNombreServicio('');
     setPrecioServicio('100');
@@ -88,7 +132,8 @@ export const ServicesCatalogView: React.FC = () => {
       servicioAEditar.nombre.trim(),
       Number(servicioAEditar.precio) || 0,
       servicioAEditar.categoria.trim(),
-      Number(servicioAEditar.puntos) >= 0 ? Number(servicioAEditar.puntos) : undefined
+      Number(servicioAEditar.puntos) >= 0 ? Number(servicioAEditar.puntos) : undefined,
+      servicioAEditar.etiquetas
     );
 
     setServicioAEditar(null);
@@ -188,9 +233,16 @@ export const ServicesCatalogView: React.FC = () => {
 
               <div className="divide-y divide-[#252D38]">
                 {cat.subcategorias.map(sub => (
-                  <div key={sub.id} className="px-4 py-3 flex items-center justify-between hover:bg-[#1E2530]/50 transition">
-                    <span className="text-xs font-bold text-[#F0F4F8]">{sub.nombre}</span>
-                    <div className="flex items-center gap-2.5">
+                  <div key={sub.id} className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-[#1E2530]/50 transition">
+                    <span className="min-w-0">
+                      <span className="block text-xs font-bold text-[#F0F4F8]">{sub.nombre}</span>
+                      {(sub.etiquetas || []).length > 0 && (
+                        <span className="block text-[10px] text-[#8A9BB0] truncate" title={(sub.etiquetas || []).join(', ')}>
+                          🏷️ {(sub.etiquetas || []).join(' · ')}
+                        </span>
+                      )}
+                    </span>
+                    <div className="flex items-center gap-2.5 shrink-0 [&>span]:whitespace-nowrap">
                       <span className="text-[11px] font-black text-amber-300 bg-amber-950/40 px-2 py-1 rounded-xl border border-amber-800/50 font-mono" title="Puntos para el sueldo">
                         {puntosDeSubcategoria(sub)} pto{puntosDeSubcategoria(sub) === 1 ? '' : 's'}
                       </span>
@@ -206,7 +258,8 @@ export const ServicesCatalogView: React.FC = () => {
                           nombre: sub.nombre,
                           precio: String(sub.precio_sugerido),
                           categoria: cat.nombre,
-                          puntos: String(puntosDeSubcategoria(sub))
+                          puntos: String(puntosDeSubcategoria(sub)),
+                          etiquetas: sub.etiquetas || []
                         })}
                         className="w-8 h-8 rounded-lg bg-[#111418] border border-[#252D38] text-[#8A9BB0] hover:text-[#00CED1] hover:bg-[#1E2530] flex items-center justify-center transition cursor-pointer"
                         title="Editar servicio y precio"
@@ -304,6 +357,8 @@ export const ServicesCatalogView: React.FC = () => {
                 <p className="text-[10px] text-[#5A6D82]">Ej. un colchón de 1 plaza = 1 punto. El sueldo del operario = puntos × pago por punto.</p>
               </div>
 
+              <CampoEtiquetas valor={etiquetasServicio} onChange={setEtiquetasServicio} />
+
               <div className="pt-2 flex gap-2">
                 <button
                   type="button"
@@ -393,6 +448,8 @@ export const ServicesCatalogView: React.FC = () => {
                 />
                 <p className="text-[10px] text-[#5A6D82]">Ej. un colchón de 1 plaza = 1 punto. El sueldo del operario = puntos × pago por punto.</p>
               </div>
+
+              <CampoEtiquetas valor={servicioAEditar.etiquetas} onChange={v => setServicioAEditar({ ...servicioAEditar, etiquetas: v })} />
 
               <div className="pt-2 flex gap-2">
                 <button

@@ -12,6 +12,9 @@ export interface ItemServicio {
   valor_editable?: number;
   precio_unitario?: number;
   precio: number;
+  /** Solo mientras se agenda: cómo venía escrito en la plantilla y qué se reconoció (para aprender etiquetas) */
+  texto_plantilla?: string;
+  sub_reconocido?: string;
   /** Puntos de sueldo por unidad (se guarda al agendar para que el reporte no cambie si luego editan el catálogo) */
   puntos?: number;
 }
@@ -94,6 +97,8 @@ export interface SubcategoriaCatalogo {
   precio_sugerido: number;
   /** Puntos que vale el servicio para el sueldo del operario (editable en Servicios) */
   puntos?: number;
+  /** Otras formas de escribir el servicio para reconocerlo en Agenda rápida (ej. "2plz", "matrimonial") */
+  etiquetas?: string[];
   descripcion?: string;
 }
 
