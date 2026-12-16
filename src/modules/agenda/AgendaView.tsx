@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
-  Sun, Sunset, Clock, Zap, MapPin, LayoutGrid 
+  Sun, Sunset, Clock, Zap, MapPin, LayoutGrid, Map as MapaIcono 
 } from 'lucide-react';
 import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
 import { 
@@ -21,6 +21,7 @@ import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import { TableroOperarios } from './TableroOperarios';
+const MapaDia = React.lazy(() => import('./MapaDia').then(m => ({ default: m.MapaDia })));
 import { calcularAlertas, EVENTO_AVISO, ponerAlDiaIngresos } from '../../utils/estadoAgenda';
 import { GastoTaxiModal } from './GastoTaxiModal';
 import { taxisPorServicio } from '../../utils/taxiServicio';
@@ -60,6 +61,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [filtroEtiqueta, setFiltroEtiqueta] = useState<string>('todas'); // 'todas' | 'sin' | id
   const [rapida, setRapida] = useState(false);
   const [tablero, setTablero] = useState(false);
+  const [mapaAbierto, setMapaAbierto] = useState(false);
   const [taxiPara, setTaxiPara] = useState<ServicioAgenda | null>(null);
 
   // Avisos cortos (ej. al terminar un servicio: ingreso a Caja y puntos del operario)
@@ -354,6 +356,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <span className="hidden sm:inline">Tablero</span>
             </button>
 
+            <button
+              onClick={() => setMapaAbierto(true)}
+              className="px-3 py-2 rounded-xl bg-[#181D22] hover:bg-[#252D38] border border-[#2E3847] flex items-center gap-1.5 text-[#F0F4F8] text-xs font-black transition cursor-pointer"
+              title="Mapa del día: dónde queda cada servicio"
+              aria-label="Mapa del día"
+            >
+              <MapaIcono className="w-4 h-4 text-sky-400" />
+              <span className="hidden sm:inline">Mapa</span>
+            </button>
+
             {onAgendaRapida && (
               <button
                 onClick={() => setRapida(true)}
@@ -538,6 +550,19 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           taxis={taxis}
           onClose={() => setTablero(false)}
         />
+      )}
+
+      {mapaAbierto && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-[60] bg-[#0A0E11] flex items-center justify-center text-sm text-[#8A9BB0]">Cargando mapa…</div>}>
+          <MapaDia
+            fecha={fecha}
+            servicios={servicios}
+            operarios={operarios}
+            onCambiarDia={cambiarDia}
+            onVer={svc => setViendo(svc)}
+            onClose={() => setMapaAbierto(false)}
+          />
+        </React.Suspense>
       )}
 
       {viendo && (

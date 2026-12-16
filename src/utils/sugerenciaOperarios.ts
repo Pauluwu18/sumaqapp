@@ -122,6 +122,12 @@ const punto = (s: { distrito: string; link_maps?: string; lat?: number; lng?: nu
   };
 };
 
+/** Dónde queda un servicio: punto exacto si se conoce, si no el centro de su distrito (aproximado). */
+export const ubicacionDeServicio = (s: { distrito: string; link_maps?: string; lat?: number; lng?: number }): { lat: number; lng: number; exacta: boolean } | null => {
+  const p = punto(s);
+  return p.coords ? { lat: p.coords[0], lng: p.coords[1], exacta: Boolean(p.exacto) } : null;
+};
+
 /** Todas las coordenadas exactas del día (el servicio nuevo primero), para pedir la matriz de una vez. */
 export const coordenadasDelDia = (
   nuevo: { distrito: string; link_maps?: string; lat?: number; lng?: number },
