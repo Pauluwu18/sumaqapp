@@ -391,13 +391,36 @@ export const emparejarServicios = (texto: string, catalogo: CategoriaCatalogo[])
   return { items, sinEncontrar };
 };
 
-/** Reparte el precio total entre los ítems según su precio sugerido (redondeado a soles, el último ajusta). */
+/**
+ * Reparte el precio total entre los ítems partiendo de su precio sugerido, en montos redondos.
+ * Solo se reparte la diferencia (total − suma de sugeridos), en múltiplos de 10 (o de 5 / 1 si la diferencia
+ * es chica), y lo que sobre lo absorbe el ítem más caro. Ej.: sugeridos 130 + 110 y total 220 → 120 + 100.
+ */
 export const repartirPrecio = (sugeridos: number[], total: number): number[] => {
-  const suma = sugeridos.reduce((a, x) => a + x, 0);
   if (!sugeridos.length) return [];
-  const precios = sugeridos.map(x => (suma > 0 ? Math.round((x / suma) * total) : Math.round(total / sugeridos.length)));
-  precios[precios.length - 1] += total - precios.reduce((a, x) => a + x, 0);
-  return precios;
+  const precios = sugeridos.map(x => Math.max(0, Math.round(x)));
+  const suma = precios.reduce((a, x) => a + x, 0);
+  const diferencia = Math.round(total) - suma;
+  if (diferencia === 0) return precios;
+  if (suma <= 0) {
+    // Sin precios sugeridos: partes iguales, el resto al primero
+    const parte = Math.floor(total / precios.length);
+    const res = precios.map(() => parte);
+    res[0] += Math.round(total) - parte * precios.length;
+    return res;
+  }
+  const paso = Math.abs(diferencia) >= 10 ? 10 : Math.abs(diferencia) >= 5 ? 5 : 1;
+  const ajustes = precios.map(x => Math.round(((x / suma) * diferencia) / paso) * paso);
+  let nuevos = precios.map((x, n) => Math.max(0, x + ajustes[n]));
+  // Lo que falte o sobre por el redondeo va al ítem más caro
+  const mayor = nuevos.indexOf(Math.max(...nuevos));
+  nuevos[mayor] += Math.round(total) - nuevos.reduce((a, x) => a + x, 0);
+  if (nuevos[mayor] < 0) {
+    // Caso extremo (total muy bajo): proporcional simple
+    nuevos = precios.map(x => Math.round((x / suma) * total));
+    nuevos[mayor] += Math.round(total) - nuevos.reduce((a, x) => a + x, 0);
+  }
+  return nuevos;
 };
 
 /** "4:00pm aprox" → franja de la lista ("4:00pm - 5:00pm Aprox") si existe; si no, el texto tal cual. Devuelve también los minutos. */
