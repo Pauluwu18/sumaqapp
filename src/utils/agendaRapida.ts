@@ -450,3 +450,23 @@ export const extraerLinkMaps = (texto: string): string => {
 
 export const esLinkMaps = (v: string): boolean =>
   /^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(v.trim());
+
+/** Plural de la primera palabra en español: silla → sillas, colchón → colchones, sillón → sillones, luz → luces. */
+const pluralPalabra = (w: string): string => {
+  const p = w.toLowerCase();
+  if (/(s|x)$/.test(p) || /ff$/.test(p)) return p; // sofás, puff (se deja igual)
+  if (/z$/.test(p)) return p.replace(/z$/, 'ces');
+  if (/[aeiouáéíóú]$/.test(p)) return p + 's';
+  // Agudas terminadas en -ón/-án/-én/-ín pierden la tilde: colchón → colchones
+  return p.replace(/á(?=[a-z]$)/, 'a').replace(/é(?=[a-z]$)/, 'e').replace(/í(?=[a-z]$)/, 'i').replace(/ó(?=[a-z]$)/, 'o').replace(/ú(?=[a-z]$)/, 'u') + 'es';
+};
+
+/** "8 sillas", "2 colchones 2 plazas", "1 banqueta" → como se escribe en la plantilla. */
+export const cantidadYNombre = (cantidad: number, nombre: string): string => {
+  const [primera, ...resto] = nombre.trim().split(/\s+/);
+  if (!primera) return nombre;
+  const cabeza = cantidad > 1 ? pluralPalabra(primera) : primera.toLowerCase();
+  // En minúscula como se escribe a mano (las letras sueltas, como la "L" de "mueble en L", se quedan)
+  const cola = resto.map(w => (w.length > 1 ? w.toLowerCase() : w));
+  return `${cantidad > 1 ? `${cantidad} ` : ''}${[cabeza, ...cola].join(' ')}`;
+};

@@ -25,7 +25,7 @@ import {
   DISTRITOS_LIMA 
 } from '../../integrations/supabase-main/services';
 import { fetchOperariosActivos } from '../../integrations/supabase-operators/operators';
-import { extraerLinkMaps, esLinkMaps, emparejarServicios, repartirPrecio, leerHora, type BorradorAgenda } from '../../utils/agendaRapida';
+import { cantidadYNombre, extraerLinkMaps, esLinkMaps, emparejarServicios, repartirPrecio, leerHora, type BorradorAgenda } from '../../utils/agendaRapida';
 import { 
   getTodayKey, 
   getMananaKey, 
@@ -367,7 +367,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
 
       // Resumen del detalle concatenado
       // Si los ítems siguen tal cual se leyeron de la plantilla, el servicio se escribe como venía
-      // ("8 sillas + 3 puff"); si se cambiaron, se arma con la cantidad de cada ítem ("Silla x8 + Puff x3")
+      // ("8 sillas + 3 puff"); si se cambiaron, se arma con la cantidad de cada ítem ("8 sillas + 4 puff")
       const leidos = desdePlantilla?.items;
       const igualQuePlantilla = Boolean(
         borrador?.servicio && leidos && !desdePlantilla?.sinEncontrar.length &&
@@ -379,7 +379,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
         if (it.tipo_medida && it.tipo_medida !== 'unidad' && cant > 1) {
           return `${it.subcategoria_nombre} (${cant} ${it.tipo_medida})`;
         }
-        return cant > 1 ? `${it.subcategoria_nombre} x${cant}` : it.subcategoria_nombre;
+        return cantidadYNombre(cant, it.subcategoria_nombre);
       }).join(' + ');
 
       const payload = {

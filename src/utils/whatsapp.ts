@@ -1,3 +1,4 @@
+import { cantidadYNombre } from './agendaRapida';
 import { ServicioAgenda } from '../types';
 
 /**
@@ -69,7 +70,7 @@ const armarMensajeAgenda = (svc: ServicioAgenda, destino: 'operario' | 'cliente'
         if (it.tipo_medida && it.tipo_medida !== 'unidad' && it.tipo_medida !== 'cantidad') {
           return cant > 1 ? `${it.subcategoria_nombre} (${cant} ${it.tipo_medida})` : it.subcategoria_nombre;
         }
-        return cant > 1 ? `${it.subcategoria_nombre} x${cant}` : it.subcategoria_nombre;
+        return cantidadYNombre(cant, it.subcategoria_nombre);
       })
       .filter(Boolean);
     if (itemsNombres.length > 0) {
