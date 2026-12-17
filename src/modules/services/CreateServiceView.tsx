@@ -517,18 +517,6 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           </div>
         )}
 
-        {duplicados.length > 0 && (
-          <div className="p-3 bg-red-950/50 border border-red-800 text-red-200 text-xs rounded-xl space-y-1">
-            <p className="font-black">⚠️ Este cliente ya tiene {duplicados.length === 1 ? 'un servicio agendado' : `${duplicados.length} servicios agendados`} ese día:</p>
-            {duplicados.map(d => (
-              <p key={d.id} className="text-[11px]">
-                • {d.cliente_nombre} · {d.horario}{d.hora_estimada ? ` (${d.hora_estimada})` : ''} · {d.distrito} · S/ {formatMontoSoles(Number(d.precio_final) || 0)}
-              </p>
-            ))}
-            <p className="text-[10px] text-red-300/80">Revisa que no sea la misma agenda pegada dos veces.</p>
-          </div>
-        )}
-
         {/* 1. SECCIÓN CLIENTE */}
         <div className="bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-3">
           <label className="text-[11px] font-black uppercase tracking-wider text-[#00CED1] flex items-center gap-1.5">
