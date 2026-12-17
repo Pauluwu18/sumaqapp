@@ -21,7 +21,7 @@ interface Props {
 }
 
 const MONTOS_RAPIDOS = [8, 10, 12, 15, 20, 25];
-const METODOS = ['Efectivo', 'Yape / Plin'];
+const METODOS = ['Efectivo', 'Yape', 'Plin'];
 
 const usuarioActual = (): string => {
   try {

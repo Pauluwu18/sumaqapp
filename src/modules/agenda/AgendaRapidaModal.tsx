@@ -9,7 +9,7 @@ interface Props {
   onContinuar: (b: BorradorAgenda) => void;
 }
 
-const METODOS: MetodoPago[] = ['Yape / Plin', 'Efectivo', 'Transferencia', 'Tarjeta'];
+const METODOS: MetodoPago[] = ['Yape', 'Plin', 'Efectivo', 'Transferencia', 'Tarjeta'];
 const campo = 'w-full px-3 py-2 rounded-xl bg-[#111418] border border-[#2E3847] text-xs font-bold text-[#F0F4F8] placeholder-[#4A5A70] focus:outline-none focus:border-[#00CED1]';
 
 /**

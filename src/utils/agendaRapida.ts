@@ -134,7 +134,11 @@ const normalizarTelefono = (v: string): string => {
 
 const normalizarMetodo = (v: string): MetodoPago | '' => {
   const t = sinTildes(v);
-  if (/yape|plin/.test(t)) return 'Yape / Plin';
+  // Yape y Plin van separados; si escriben los dos ("Yape / Plin"), vale el primero
+  const y = t.search(/yape/);
+  const p = t.search(/plin/);
+  if (y >= 0 && (p < 0 || y <= p)) return 'Yape';
+  if (p >= 0) return 'Plin';
   if (/efectivo|cash/.test(t)) return 'Efectivo';
   if (/transfer|banco|bcp|interbank|bbva/.test(t)) return 'Transferencia';
   if (/tarjeta|visa|master/.test(t)) return 'Tarjeta';

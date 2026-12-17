@@ -1,6 +1,7 @@
 export type TurnoHorario = '1er turno' | '2do turno' | '3er turno' | '4to turno' | '5to turno' | '6to turno' | '7mo turno';
 export type EstadoServicio = 'PENDIENTE' | 'EN_CAMINO' | 'COMPLETADO' | 'CANCELADO';
-export type MetodoPago = 'Efectivo' | 'Yape / Plin' | 'Transferencia' | 'Tarjeta';
+/** 'Yape / Plin' queda solo para servicios antiguos; ahora Yape y Plin van por separado */
+export type MetodoPago = 'Yape' | 'Plin' | 'Efectivo' | 'Transferencia' | 'Tarjeta' | 'Yape / Plin';
 
 export interface ItemServicio {
   id?: string;

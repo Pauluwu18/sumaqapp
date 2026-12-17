@@ -77,7 +77,8 @@ const armarMensajeAgenda = (svc: ServicioAgenda, destino: 'operario' | 'cliente'
   // Solo el precio final: la plantilla nunca muestra el descuento (ej. "Precio 🏷️: S/180")
   const precioTexto = formatearPrecioLimpio(svc.precio_final);
 
-  // Método de pago: al operario "Yape o Plin"; al cliente "Yape / Plin o efectivo"
+  // Método de pago tal cual (Yape, Plin, Efectivo…). Solo los servicios antiguos guardados
+  // como "Yape / Plin" se muestran como antes: al operario "Yape o Plin"; al cliente "Yape / Plin o efectivo"
   let metodoPago: string = svc.metodo_pago;
   if (metodoPago === 'Yape / Plin') {
     metodoPago = esCliente ? 'Yape / Plin o efectivo' : 'Yape o Plin';

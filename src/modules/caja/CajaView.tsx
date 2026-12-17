@@ -40,7 +40,7 @@ const CATEGORIA_DE_ATAJO: Record<string, CategoriaExcel> = {
 };
 const MOTIVOS_DESCUENTO = ['Tardanza', 'Falta', 'Daño', 'Mala atención', 'Uniforme'];
 const MONTOS = [20, 30, 50, 80, 100, 120, 150, 200];
-const METODOS = ['Efectivo', 'Yape / Plin', 'Transferencia', 'Tarjeta'];
+const METODOS = ['Efectivo', 'Yape', 'Plin', 'Transferencia', 'Tarjeta'];
 
 const fechaLarga = (iso: string) =>
   new Date(iso + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' });

@@ -135,7 +135,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const [descuento, setDescuento] = useState<string>('0');
 
   // 5. Pago
-  const [metodoPago, setMetodoPago] = useState<MetodoPago>(borrador?.metodoPago || 'Yape / Plin');
+  const [metodoPago, setMetodoPago] = useState<MetodoPago>(borrador?.metodoPago && borrador.metodoPago !== 'Yape / Plin' ? borrador.metodoPago : 'Yape');
 
   // 6. Personal (Segundo Supabase) & Flota
   const [operariosDisponibles, setOperariosDisponibles] = useState<Operario[]>([]);
@@ -909,8 +909,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
             <span>5. Método de Pago y Total</span>
           </label>
 
-          <div className="grid grid-cols-2 gap-2">
-            {(['Yape / Plin', 'Efectivo', 'Transferencia', 'Tarjeta'] as MetodoPago[]).map(m => (
+          <div className="grid grid-cols-3 gap-2">
+            {(['Yape', 'Plin', 'Efectivo', 'Transferencia', 'Tarjeta'] as MetodoPago[]).map(m => (
               <button
                 key={m}
                 type="button"

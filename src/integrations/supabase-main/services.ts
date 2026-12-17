@@ -585,7 +585,7 @@ export const saveServicioAgenda = async (
     servicio_detalle: servicioData.servicio_detalle,
     precio_final: Number(servicioData.precio_final) || 0,
     monto_extra: Number(servicioData.monto_extra) || 0,
-    metodo_pago: servicioData.metodo_pago || 'Yape / Plin',
+    metodo_pago: servicioData.metodo_pago || 'Yape',
     comentarios: comentariosEncoded,
     estado: servicioData.estado || 'PENDIENTE',
     es_taxi: Boolean(servicioData.es_taxi || van.toUpperCase().includes('TAXI')),
