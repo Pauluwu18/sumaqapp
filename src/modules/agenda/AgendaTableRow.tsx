@@ -180,7 +180,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   const lineaAlertas = alertas.length > 0 && (
     <div className="mt-1 space-y-0.5">
       {alertas.map((a, i) => (
-        <p key={i} className={`text-[10px] font-bold leading-tight ${a.tipo === 'choque' ? 'text-red-400' : 'text-amber-400'}`}>⚠️ {a.texto}</p>
+        <p key={i} className={`text-[10px] font-bold leading-tight ${a.tipo === 'lejos' ? 'text-amber-400' : 'text-red-400'}`}>⚠️ {a.texto}</p>
       ))}
     </div>
   );
@@ -207,7 +207,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           lpDisparado.current = false;
         }
       }}
-      style={{ WebkitTouchCallout: 'none', borderLeftWidth: 3, borderLeftColor: alertas.some(a => a.tipo === 'choque') ? '#ef4444' : estadoInfo.color } as React.CSSProperties}
+      style={{ WebkitTouchCallout: 'none', borderLeftWidth: 3, borderLeftColor: alertas.some(a => a.tipo !== 'lejos') ? '#ef4444' : estadoInfo.color } as React.CSSProperties}
       onDragOver={(e) => onDragOver(e, index)}
       onDrop={(e) => onDrop(e, index)}
       className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl px-2.5 py-1.5 lg:px-4 lg:py-3 transition-all ${

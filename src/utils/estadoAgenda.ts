@@ -1,6 +1,7 @@
 import type { EstadoServicio, Operario, ServicioAgenda } from '../types';
 import { ordenTurno } from './businessRules';
 import { kmEntreServicios } from './sugerenciaOperarios';
+import { buscarDuplicados } from './duplicados';
 import { nroServicioDelOperario } from './taxiServicio';
 import { puntosDeServicio } from './puntos';
 import { updateServicio, getCatalogoPersonalizado, getPagoPorPunto } from '../integrations/supabase-main/services';
@@ -22,7 +23,7 @@ export const siguienteEstado = (e: EstadoServicio): EstadoServicio =>
   e === 'PENDIENTE' ? 'EN_CAMINO' : e === 'EN_CAMINO' ? 'COMPLETADO' : 'PENDIENTE';
 
 export interface AlertaServicio {
-  tipo: 'choque' | 'lejos';
+  tipo: 'choque' | 'lejos' | 'duplicado';
   texto: string;
 }
 
@@ -51,6 +52,15 @@ export const calcularAlertas = (servicios: ServicioAgenda[], operarios: Operario
     const o = operarios.find(x => x.id === id);
     return (o?.nombres || o?.nombre_completo || 'El operario').split(' ')[0];
   };
+
+  // Mismo cliente agendado dos veces el mismo día
+  for (const s of servicios) {
+    if (s.estado === 'CANCELADO') continue;
+    const otros = buscarDuplicados(s, servicios);
+    if (otros.length) {
+      agregar(s.id, { tipo: 'duplicado', texto: `Posible duplicado: ${s.cliente_nombre} tiene ${otros.length === 1 ? 'otro servicio' : `${otros.length} servicios más`} este día (${otros.map(o => o.horario).join(', ')})` });
+    }
+  }
 
   const porOperario = new Map<string, ServicioAgenda[]>();
   for (const s of servicios) {

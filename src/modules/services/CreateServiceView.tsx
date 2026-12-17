@@ -13,6 +13,7 @@ import {
   saveServicioAgenda, 
   buscarClientePorTelefono,
   fetchServiciosPorFecha,
+  getServiciosCacheadosPorFecha,
   EMPRESAS_DEFAULT, 
   CANALES_DEFAULT, 
   CATALOGO_DEFAULT,
@@ -33,6 +34,7 @@ import {
   formatMontoSoles 
 } from '../../utils/businessRules';
 import { puntosDeSubcategoria, puntosDeServicio } from '../../utils/puntos';
+import { buscarDuplicados } from '../../utils/duplicados';
 import { sugerirOperarios, sugerirDistanciaActiva, coordenadasDelDia, type DistanciaReal } from '../../utils/sugerenciaOperarios';
 import { resolverCoordenadas, matrizDistancias, type Coords, type MatrizDistancias } from '../../integrations/supabase-main/ubicacion';
 import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
@@ -174,12 +176,13 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
     return () => window.removeEventListener(EVENTO_CONFIG, actualizar);
   }, []);
   const [serviciosDelDia, setServiciosDelDia] = useState<ServicioAgenda[]>([]);
+  // Se cargan siempre: sirven para la sugerencia por distancia y para avisar de duplicados
   useEffect(() => {
-    if (!sugerirActivo) return;
     let vigente = true;
+    setServiciosDelDia(getServiciosCacheadosPorFecha(fecha));
     fetchServiciosPorFecha(fecha).then(l => { if (vigente) setServiciosDelDia(l); }).catch(() => {});
     return () => { vigente = false; };
-  }, [fecha, sugerirActivo]);
+  }, [fecha]);
 
   // Ubicación exacta del link de Maps (los cortos se leen con la Edge Function "ubicacion")
   const [coordsNuevo, setCoordsNuevo] = useState<Coords | null>(null);
@@ -313,8 +316,20 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const advertenciaCorte = corteAsignacionYaPaso(fecha);
 
   // Guardar servicio
-  const handleGuardar = async (compartirDirecto: boolean) => {
+  // Mismo cliente ya agendado ese día (mismo celular, o mismo nombre y dirección)
+  const duplicados = useMemo(
+    () => buscarDuplicados({ fecha, telefono, cliente_nombre: clienteNombre, direccion }, serviciosDelDia),
+    [fecha, telefono, clienteNombre, direccion, serviciosDelDia]
+  );
+  const [confirmarDuplicado, setConfirmarDuplicado] = useState<null | boolean>(null); // valor = compartirDirecto pendiente
+
+  const handleGuardar = async (compartirDirecto: boolean, aunqueDuplicado = false) => {
     setErrorMsg('');
+    if (duplicados.length && !aunqueDuplicado) {
+      setConfirmarDuplicado(compartirDirecto);
+      return;
+    }
+    setConfirmarDuplicado(null);
     if (!clienteNombre.trim()) {
       setErrorMsg('El nombre del cliente es obligatorio');
       return;
@@ -499,6 +514,18 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                 ⚠️ No está en el catálogo: {desdePlantilla.sinEncontrar.join(', ')}. Agrégalo a mano y revisa el precio.
               </p>
             )}
+          </div>
+        )}
+
+        {duplicados.length > 0 && (
+          <div className="p-3 bg-red-950/50 border border-red-800 text-red-200 text-xs rounded-xl space-y-1">
+            <p className="font-black">⚠️ Este cliente ya tiene {duplicados.length === 1 ? 'un servicio agendado' : `${duplicados.length} servicios agendados`} ese día:</p>
+            {duplicados.map(d => (
+              <p key={d.id} className="text-[11px]">
+                • {d.cliente_nombre} · {d.horario}{d.hora_estimada ? ` (${d.hora_estimada})` : ''} · {d.distrito} · S/ {formatMontoSoles(Number(d.precio_final) || 0)}
+              </p>
+            ))}
+            <p className="text-[10px] text-red-300/80">Revisa que no sea la misma agenda pegada dos veces.</p>
           </div>
         )}
 
@@ -1116,6 +1143,33 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           />
         </div>
       </div>
+
+      {/* Confirmación al guardar un posible duplicado */}
+      {confirmarDuplicado !== null && (
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/75" onClick={() => setConfirmarDuplicado(null)}>
+          <div className="w-full sm:max-w-md bg-[#181D22] border border-red-800 rounded-t-3xl sm:rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
+            <h3 className="text-sm font-black text-red-300">⚠️ ¿Servicio duplicado?</h3>
+            <p className="text-xs text-[#F0F4F8]">
+              {clienteNombre || 'Este cliente'} ya tiene {duplicados.length === 1 ? 'un servicio' : `${duplicados.length} servicios`} el {fecha.split('-').reverse().join('/')}:
+            </p>
+            <div className="space-y-1">
+              {duplicados.map(d => (
+                <p key={d.id} className="text-[11px] text-[#8A9BB0] bg-[#111418] rounded-lg px-2.5 py-1.5 border border-[#252D38]">
+                  {d.horario}{d.hora_estimada ? ` · ${d.hora_estimada}` : ''} · {d.distrito} · {d.servicio_detalle || 'servicio'} · S/ {formatMontoSoles(Number(d.precio_final) || 0)}
+                </p>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" onClick={() => setConfirmarDuplicado(null)} className="py-3 rounded-xl bg-[#111418] border border-[#2E3847] text-[#F0F4F8] text-xs font-black cursor-pointer">
+                No, revisar
+              </button>
+              <button type="button" onClick={() => handleGuardar(confirmarDuplicado, true)} className="py-3 rounded-xl bg-red-600 text-white text-xs font-black cursor-pointer">
+                Agendar igual
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================================
           BOTONES INFERIORES FIJOS (REQUISITO FUNDAMENTAL DEL SISTEMA)

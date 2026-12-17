@@ -216,7 +216,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     const levantada = arrastre?.servicio.id === s.id;
     const info = ESTADO_INFO[s.estado] || ESTADO_INFO.PENDIENTE;
     const susAlertas = alertas[s.id] || [];
-    const choque = susAlertas.some(a => a.tipo === 'choque');
+    const choque = susAlertas.some(a => a.tipo !== 'lejos');
     const parar = (e: React.SyntheticEvent) => e.stopPropagation();
     return (
       <button
@@ -259,8 +259,8 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         </span>
         </span>
         {susAlertas.map((a, k) => (
-          <span key={k} className={`block text-[9.5px] font-bold leading-tight mt-0.5 ${a.tipo === 'choque' ? 'text-red-400' : 'text-amber-400'}`}>
-            ⚠️ {a.tipo === 'choque' ? 'Choque de turno' : a.texto.replace('Salto largo: ', 'Lejos: ')}
+          <span key={k} className={`block text-[9.5px] font-bold leading-tight mt-0.5 ${a.tipo === 'lejos' ? 'text-amber-400' : 'text-red-400'}`}>
+            ⚠️ {a.tipo === 'choque' ? 'Choque de turno' : a.tipo === 'duplicado' ? 'Posible duplicado' : a.texto.replace('Salto largo: ', 'Lejos: ')}
           </span>
         ))}
       </button>
