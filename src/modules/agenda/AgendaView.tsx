@@ -21,6 +21,7 @@ import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import { TableroOperarios } from './TableroOperarios';
+import { useAtras } from '../../utils/atras';
 const MapaDia = React.lazy(() => import('./MapaDia').then(m => ({ default: m.MapaDia })));
 import { calcularAlertas, EVENTO_AVISO, ponerAlDiaIngresos } from '../../utils/estadoAgenda';
 import { GastoTaxiModal } from './GastoTaxiModal';
@@ -77,6 +78,13 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     return () => { window.removeEventListener(EVENTO_AVISO, mostrar); window.clearTimeout(t); };
   }, []);
   const [viendo, setViendo] = useState<ServicioAgenda | null>(null);
+
+  // Botón atrás: cierra primero la ventana abierta (detalle, taxi, tablero, agenda rápida)
+  useAtras(tablero, () => setTablero(false));
+  useAtras(rapida, () => setRapida(false));
+  useAtras(!!viendo, () => setViendo(null));
+  useAtras(!!taxiPara, () => setTaxiPara(null));
+
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
   // Estado para Drag and Drop

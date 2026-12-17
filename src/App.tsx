@@ -1,3 +1,4 @@
+import { useAtras } from './utils/atras';
 import React, { useState, useEffect } from 'react';
 import { Header } from './components/ui/Header';
 import { BottomNav, NavigationTab } from './components/ui/BottomNav';
@@ -143,6 +144,9 @@ export default function App() {
       showNotification('✅ Servicio guardado correctamente en la agenda');
     }
   };
+
+  // Botón atrás de Android: desde cualquier pestaña vuelve al inicio (Agenda) en vez de salir
+  useAtras(activeTab !== 'agenda', () => setActiveTab('agenda'));
 
   // Si no está autenticado, mostrar la vista de Login idéntica a captura del usuario
   if (!currentUser) {
