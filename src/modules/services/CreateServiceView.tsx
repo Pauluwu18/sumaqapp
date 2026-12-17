@@ -366,11 +366,20 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
       const esTaxi = movilidad.toUpperCase().includes('TAXI');
 
       // Resumen del detalle concatenado
-      const detalleTexto = items.map(it => {
-        if (it.tipo_medida && it.tipo_medida !== 'unidad' && it.valor_editable && it.valor_editable > 1) {
-          return `${it.subcategoria_nombre} (${it.valor_editable} ${it.tipo_medida})`;
+      // Si los ítems siguen tal cual se leyeron de la plantilla, el servicio se escribe como venía
+      // ("8 sillas + 3 puff"); si se cambiaron, se arma con la cantidad de cada ítem ("Silla x8 + Puff x3")
+      const leidos = desdePlantilla?.items;
+      const igualQuePlantilla = Boolean(
+        borrador?.servicio && leidos && !desdePlantilla?.sinEncontrar.length &&
+        leidos.length === items.length &&
+        leidos.every((l, k) => items[k].subcategoria_id === l.subcategoria_id && Number(items[k].valor_editable) === Number(l.valor_editable))
+      );
+      const detalleTexto = igualQuePlantilla ? borrador!.servicio!.trim() : items.map(it => {
+        const cant = Number(it.valor_editable) || 1;
+        if (it.tipo_medida && it.tipo_medida !== 'unidad' && cant > 1) {
+          return `${it.subcategoria_nombre} (${cant} ${it.tipo_medida})`;
         }
-        return it.subcategoria_nombre;
+        return cant > 1 ? `${it.subcategoria_nombre} x${cant}` : it.subcategoria_nombre;
       }).join(' + ');
 
       const payload = {

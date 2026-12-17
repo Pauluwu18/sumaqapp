@@ -58,15 +58,18 @@ const armarMensajeAgenda = (svc: ServicioAgenda, destino: 'operario' | 'cliente'
     direccionCompleta = `${svc.direccion} (${svc.distrito})`;
   }
 
-  // Servicio detalle: si tiene items los une con " + "
-  let servicioTexto = svc.servicio_detalle;
-  if (svc.items && svc.items.length > 0) {
+  // Servicio: el texto guardado al agendar (ya trae las cantidades, ej. "8 sillas + 3 puff").
+  // Solo si no hay texto, o es de un servicio antiguo sin cantidades, se arma con los ítems.
+  let servicioTexto = (svc.servicio_detalle || '').trim();
+  const hayCantidades = (svc.items || []).some(it => (Number(it.valor_editable) || 1) > 1);
+  if (svc.items && svc.items.length > 0 && (!servicioTexto || (hayCantidades && !/\d/.test(servicioTexto)))) {
     const itemsNombres = svc.items
       .map(it => {
-        if (it.valor_editable && it.tipo_medida && it.tipo_medida !== 'unidad' && it.tipo_medida !== 'cantidad') {
-          return `${it.valor_editable} ${it.subcategoria_nombre}`;
+        const cant = Number(it.valor_editable) || 1;
+        if (it.tipo_medida && it.tipo_medida !== 'unidad' && it.tipo_medida !== 'cantidad') {
+          return cant > 1 ? `${it.subcategoria_nombre} (${cant} ${it.tipo_medida})` : it.subcategoria_nombre;
         }
-        return it.subcategoria_nombre;
+        return cant > 1 ? `${it.subcategoria_nombre} x${cant}` : it.subcategoria_nombre;
       })
       .filter(Boolean);
     if (itemsNombres.length > 0) {
