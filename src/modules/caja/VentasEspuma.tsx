@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Minus, Plus, ShoppingBag, X, Check } from 'lucide-react';
+import { ChevronDown, Minus, Plus, ShoppingBag, X, Check, Pencil, Trash2 } from 'lucide-react';
 import type { Operario } from '../../types';
 import {
   fetchMovimientos,
   getMovimientosCacheados,
   guardarMovimiento,
+  eliminarMovimiento,
   nuevoIdMovimiento,
   horaLocalAhora,
   suscribirCaja,
@@ -52,9 +53,11 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
   const [movs, setMovs] = useState<MovimientoCaja[]>(() => getMovimientosCacheados(lunes, domingo));
   const [operarios, setOperarios] = useState<Operario[]>(getOperariosCacheados);
   const [registrando, setRegistrando] = useState(false);
+  const [editando, setEditando] = useState<MovimientoCaja | null>(null);
+  const [borrando, setBorrando] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!abierto && !registrando) return;
+    if (!abierto && !registrando && !editando) return;
     let vigente = true;
     setMovs(getMovimientosCacheados(lunes, domingo));
     const cargar = () => fetchMovimientos(lunes, domingo).then(l => { if (vigente) setMovs(l); }).catch(() => {});
@@ -62,7 +65,7 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
     fetchOperarios().then(o => { if (vigente) setOperarios(o); }).catch(() => {});
     const quitar = suscribirCaja(cargar);
     return () => { vigente = false; quitar(); };
-  }, [abierto, registrando, lunes, domingo]);
+  }, [abierto, registrando, editando, lunes, domingo]);
 
   // Ventas de la semana: operario → día → cantidad
   const ventas = useMemo(() => {
@@ -80,6 +83,21 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
       .map(f => ({ ...f, dia: f.dias[fecha] || 0, semana: Object.values(f.dias).reduce((a, x) => a + x, 0) }))
       .sort((a, b) => (vista === 'dia' ? b.dia - a.dia : b.semana - a.semana) || a.nombre.localeCompare(b.nombre, 'es'));
   }, [movs, fecha, vista]);
+
+  // Cada venta registrada (para editar o quitar), la más reciente arriba
+  const registros = useMemo(
+    () =>
+      movs
+        .filter(m => m.tipo === 'ENTRADA' && cantidadEspuma(m.concepto) > 0 && (vista === 'semana' || m.fecha === fecha))
+        .sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora)),
+    [movs, vista, fecha]
+  );
+
+  const quitar = async (m: MovimientoCaja) => {
+    setBorrando(null);
+    setMovs(l => l.filter(x => x.id !== m.id));
+    await eliminarMovimiento(m);
+  };
 
   const totalDia = ventas.reduce((a, f) => a + f.dia, 0);
   const totalSemana = ventas.reduce((a, f) => a + f.semana, 0);
@@ -156,18 +174,54 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
               </div>
             </div>
           )}
-          <p className="text-[10px] text-[#5A6D82]">Cada venta entra a Caja como ingreso. Para corregir una, bórrala en la lista de movimientos del día.</p>
+          {registros.length > 0 && (
+            <div className="space-y-1 pt-1">
+              <p className="text-[10px] font-black uppercase tracking-wide text-[#8A9BB0]">
+                Ventas registradas {vista === 'dia' ? 'del día' : 'de la semana'}
+              </p>
+              {registros.map(m => {
+                const n = cantidadEspuma(m.concepto);
+                return (
+                  <div key={m.id} className="flex items-center gap-2 rounded-lg bg-[#111418] border border-[#252D38] px-2.5 py-1.5">
+                    <span className="flex-1 min-w-0 text-[11px] text-[#F0F4F8] truncate">
+                      {vista === 'semana' && <span className="text-[#5A6D82]">{etiqueta(m.fecha).split(',')[0]} · </span>}
+                      <span className="text-[#5A6D82]">{m.hora.slice(0, 5)}</span> · <b>{(m.operario || 'Sin operario').split(/\s+/)[0]}</b> · {n} und. ·{' '}
+                      <span className="text-pink-400 font-black">S/ {m.monto}</span> · <span className="text-[#8A9BB0]">{m.metodo_pago}</span>
+                    </span>
+                    {borrando === m.id ? (
+                      <span className="flex items-center gap-1 shrink-0">
+                        <button type="button" onClick={() => quitar(m)} className="px-2 py-1 rounded-md bg-red-600 text-white text-[10px] font-black cursor-pointer">Quitar</button>
+                        <button type="button" onClick={() => setBorrando(null)} className="px-2 py-1 rounded-md bg-[#1E2530] text-[#F0F4F8] text-[10px] font-black cursor-pointer">No</button>
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 shrink-0">
+                        <button type="button" onClick={() => setEditando(m)} aria-label="Editar venta" className="p-1.5 rounded-md text-[#8A9BB0] hover:text-[#00CED1] cursor-pointer">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => setBorrando(m.id)} aria-label="Quitar venta" className="p-1.5 rounded-md text-[#8A9BB0] hover:text-red-400 cursor-pointer">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[10px] text-[#5A6D82]">Cada venta entra a Caja como ingreso. Con el lápiz la corriges y con el tacho la quitas.</p>
         </div>
       )}
 
-      {registrando && (
+      {(registrando || editando) && (
         <RegistrarVenta
-          fecha={fecha}
+          fecha={editando?.fecha || fecha}
+          editando={editando}
           operarios={operarios.filter(o => o.estado === 'ACTIVO')}
-          onClose={() => setRegistrando(false)}
+          onClose={() => { setRegistrando(false); setEditando(null); }}
           onGuardado={mov => {
             setMovs(l => [...l.filter(m => m.id !== mov.id), mov]);
             setRegistrando(false);
+            setEditando(null);
             setAbierto(true);
           }}
         />
@@ -178,13 +232,18 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
 
 const RegistrarVenta: React.FC<{
   fecha: string;
+  /** Venta a corregir (si no hay, es una venta nueva) */
+  editando?: MovimientoCaja | null;
   operarios: Operario[];
   onClose: () => void;
   onGuardado: (m: MovimientoCaja) => void;
-}> = ({ fecha, operarios, onClose, onGuardado }) => {
-  const [opId, setOpId] = useState('');
-  const [cantidad, setCantidad] = useState(1);
-  const [metodo, setMetodo] = useState('Efectivo');
+}> = ({ fecha, editando, operarios, onClose, onGuardado }) => {
+  const opInicial = editando
+    ? operarios.find(o => claveOperario(o.nombres || o.nombre_completo || '') === claveOperario(editando.operario))?.id || ''
+    : '';
+  const [opId, setOpId] = useState(opInicial);
+  const [cantidad, setCantidad] = useState(editando ? cantidadEspuma(editando.concepto) || 1 : 1);
+  const [metodo, setMetodo] = useState(editando?.metodo_pago || 'Efectivo');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
@@ -198,9 +257,10 @@ const RegistrarVenta: React.FC<{
     setError('');
     const ahora = new Date();
     const mov: MovimientoCaja = {
-      id: nuevoIdMovimiento(),
+      ...(editando || {}),
+      id: editando?.id || nuevoIdMovimiento(),
       fecha,
-      hora: horaLocalAhora(ahora),
+      hora: editando?.hora || horaLocalAhora(ahora),
       tipo: 'ENTRADA',
       monto: cantidad * PRECIO_ESPUMA,
       operario: (op.nombres || op.nombre_completo || '').trim(),
@@ -208,8 +268,8 @@ const RegistrarVenta: React.FC<{
       metodo_pago: metodo,
       foto_url: '',
       tiene_foto: false,
-      registrado_por: usuarioActual(),
-      created_at: ahora.toISOString()
+      registrado_por: editando?.registrado_por || usuarioActual(),
+      created_at: editando?.created_at || ahora.toISOString()
     };
     try {
       onGuardado(await guardarMovimiento(mov));
@@ -230,7 +290,7 @@ const RegistrarVenta: React.FC<{
         <div className="flex items-start justify-between">
           <div>
             <h3 className="text-sm font-black text-[#F0F4F8] flex items-center gap-1.5">
-              <ShoppingBag className="w-4 h-4 text-pink-400" /> Venta de espumadoras
+              <ShoppingBag className="w-4 h-4 text-pink-400" /> {editando ? 'Corregir venta' : 'Venta de espumadoras'}
             </h3>
             <p className="text-[11px] text-[#8A9BB0]">{etiqueta(fecha)} · S/ {PRECIO_ESPUMA} cada una</p>
           </div>
@@ -279,7 +339,7 @@ const RegistrarVenta: React.FC<{
           disabled={guardando}
           className="w-full h-12 rounded-xl bg-pink-500 disabled:opacity-60 text-slate-950 text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer"
         >
-          <Check className="w-4 h-4" /> {guardando ? 'Guardando…' : `Registrar · ${soles(cantidad * PRECIO_ESPUMA)}`}
+          <Check className="w-4 h-4" /> {guardando ? 'Guardando…' : `${editando ? 'Guardar cambios' : 'Registrar'} · ${soles(cantidad * PRECIO_ESPUMA)}`}
         </button>
       </div>
     </div>
