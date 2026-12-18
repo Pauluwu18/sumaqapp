@@ -2,8 +2,17 @@ import type { CategoriaCatalogo, ItemServicio, ServicioAgenda, SubcategoriaCatal
 
 export const PAGO_POR_PUNTO_DEFAULT = 40;
 
-/** Puntos por defecto cuando aún no se configuraron: 1 punto; 2 desde S/ 150. Se edita en Servicios. */
-export const puntosPorDefecto = (precio: number) => (Number(precio) >= 150 ? 2 : 1);
+/**
+ * Puntos por el precio total del servicio: 1 punto hasta S/ 199 (mínimo 1),
+ * 2 desde S/ 200, 3 desde S/ 300… (un punto por cada S/ 100). Sin precio = 0.
+ */
+export const puntosPorPrecio = (precio: number): number => {
+  const p = Number(precio) || 0;
+  return p > 0 ? Math.max(1, Math.floor(p / 100)) : 0;
+};
+
+/** @deprecated usar puntosPorPrecio */
+export const puntosPorDefecto = puntosPorPrecio;
 
 export const puntosDeSubcategoria = (sub: Pick<SubcategoriaCatalogo, 'puntos' | 'precio_sugerido'>): number =>
   typeof sub.puntos === 'number' && sub.puntos >= 0 ? sub.puntos : puntosPorDefecto(sub.precio_sugerido);
@@ -16,17 +25,18 @@ const buscarSub = (catalogo: CategoriaCatalogo[], item: ItemServicio): Subcatego
   );
 };
 
-/** Puntos de un servicio agendado = suma de (puntos del ítem × cantidad). */
-export const puntosDeServicio = (s: Pick<ServicioAgenda, 'items' | 'precio_final'> & { puntos_manual?: number }, catalogo: CategoriaCatalogo[]): number => {
-  // Si se fijaron a mano al agendar o al editar, mandan esos
+/**
+ * Puntos de un servicio agendado: los puestos a mano si hay; si no, por el precio total
+ * (1 punto hasta S/ 199, 2 desde S/ 200, 3 desde S/ 300…). Ya no dependen de los ítems,
+ * así salen iguales en todos los celulares.
+ */
+export const puntosDeServicio = (
+  s: Pick<ServicioAgenda, 'precio_final'> & { items?: ItemServicio[]; puntos_manual?: number },
+  _catalogo?: CategoriaCatalogo[]
+): number => {
   if (typeof s.puntos_manual === 'number' && s.puntos_manual >= 0) return s.puntos_manual;
-  const items = s.items || [];
-  if (!items.length) return puntosPorDefecto(s.precio_final);
-  let total = 0;
-  for (const it of items) {
-    const sub = buscarSub(catalogo, it);
-    const p = typeof it.puntos === 'number' ? it.puntos : sub ? puntosDeSubcategoria(sub) : puntosPorDefecto(it.precio);
-    total += p * (Number(it.valor_editable) > 0 ? Number(it.valor_editable) : 1);
-  }
-  return Math.round(total * 100) / 100;
+  return puntosPorPrecio(s.precio_final);
 };
+
+// Se mantiene por compatibilidad (ítems guardados con sus puntos), ya no entra al cálculo del sueldo
+export const _buscarSub = buscarSub;

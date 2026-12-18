@@ -189,7 +189,7 @@ export const ServicesCatalogView: React.FC = () => {
         <div className="flex items-center justify-between gap-3 bg-[#13171C] border border-[#252D38] rounded-2xl px-4 py-3">
           <div>
             <p className="text-xs font-black text-[#F0F4F8]">Pago por punto (sueldo del operario)</p>
-            <p className="text-[10px] text-[#8A9BB0]">Sueldo = puntos de los servicios atendidos × este monto. Se usa en el Excel semanal.</p>
+            <p className="text-[10px] text-[#8A9BB0]">Puntos por servicio según el precio total: 1 punto hasta S/ 199, 2 desde S/ 200, 3 desde S/ 300… Sueldo = puntos × este monto.</p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-xs font-bold text-[#8A9BB0]">S/</span>
@@ -243,9 +243,6 @@ export const ServicesCatalogView: React.FC = () => {
                       )}
                     </span>
                     <div className="flex items-center gap-2.5 shrink-0 [&>span]:whitespace-nowrap">
-                      <span className="text-[11px] font-black text-amber-300 bg-amber-950/40 px-2 py-1 rounded-xl border border-amber-800/50 font-mono" title="Puntos para el sueldo">
-                        {puntosDeSubcategoria(sub)} pto{puntosDeSubcategoria(sub) === 1 ? '' : 's'}
-                      </span>
                       <span className="text-xs font-black text-emerald-400 bg-emerald-950/50 px-2.5 py-1 rounded-xl border border-emerald-800/60 font-mono">
                         S/ {formatMontoSoles(sub.precio_sugerido)}
                       </span>
@@ -342,21 +339,6 @@ export const ServicesCatalogView: React.FC = () => {
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#8A9BB0] uppercase">Puntos para el sueldo:</label>
-                <input
-                  type="number"
-                  required
-                  step="0.5"
-                  min="0"
-                  placeholder="1"
-                  value={puntosServicio}
-                  onChange={(e) => setPuntosServicio(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-amber-300 focus:ring-1 focus:ring-[#00CED1] focus:outline-none font-mono"
-                />
-                <p className="text-[10px] text-[#5A6D82]">Ej. un colchón de 1 plaza = 1 punto. El sueldo del operario = puntos × pago por punto.</p>
-              </div>
-
               <CampoEtiquetas valor={etiquetasServicio} onChange={setEtiquetasServicio} />
 
               <div className="pt-2 flex gap-2">
@@ -432,21 +414,6 @@ export const ServicesCatalogView: React.FC = () => {
                   onChange={(e) => setServicioAEditar({ ...servicioAEditar, precio: e.target.value })}
                   className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-emerald-400 focus:ring-1 focus:ring-[#00CED1] focus:outline-none font-mono"
                 />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-[#8A9BB0] uppercase">Puntos para el sueldo:</label>
-                <input
-                  type="number"
-                  required
-                  step="0.5"
-                  min="0"
-                  placeholder="1"
-                  value={servicioAEditar.puntos}
-                  onChange={(e) => setServicioAEditar({ ...servicioAEditar, puntos: e.target.value })}
-                  className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-amber-300 focus:ring-1 focus:ring-[#00CED1] focus:outline-none font-mono"
-                />
-                <p className="text-[10px] text-[#5A6D82]">Ej. un colchón de 1 plaza = 1 punto. El sueldo del operario = puntos × pago por punto.</p>
               </div>
 
               <CampoEtiquetas valor={servicioAEditar.etiquetas} onChange={v => setServicioAEditar({ ...servicioAEditar, etiquetas: v })} />
