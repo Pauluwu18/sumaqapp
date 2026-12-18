@@ -4,7 +4,7 @@ import {
   Save, AlertTriangle, Truck, Sparkles 
 } from 'lucide-react';
 import { ServicioAgenda, TurnoHorario, Vehiculo } from '../../types';
-import { updateServicio, getVansPersonalizadas, VANS_DEFAULT, getCatalogoPersonalizado, getPagoPorPunto } from '../../integrations/supabase-main/services';
+import { updateServicio, getVansPersonalizadas, VANS_DEFAULT, getCatalogoPersonalizado, getPagoPorPunto, DISTRITOS_LIMA } from '../../integrations/supabase-main/services';
 import { puntosDeServicio } from '../../utils/puntos';
 import { HORAS_POR_TURNO, TURNOS, normalizarTurno } from '../../utils/businessRules';
 
@@ -23,6 +23,9 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
   const [horario, setHorario] = useState<TurnoHorario>(normalizarTurno(servicio.horario));
   const [horaEstimada, setHoraEstimada] = useState<string>(servicio.hora_estimada || '');
   const [direccion, setDireccion] = useState<string>(servicio.direccion);
+  const [distrito, setDistrito] = useState<string>(servicio.distrito || '');
+  // Si el distrito guardado no está en la lista (escrito a mano antes), se mantiene como opción
+  const opcionesDistrito = distrito && !DISTRITOS_LIMA.includes(distrito) ? [distrito, ...DISTRITOS_LIMA] : DISTRITOS_LIMA;
   const [linkMaps, setLinkMaps] = useState<string>(servicio.link_maps || '');
   const [precioFinal, setPrecioFinal] = useState<string>(String(servicio.precio_final));
   // Puntos para el sueldo del operario: los fijados a mano o, si no hay, los del catálogo
@@ -61,6 +64,10 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
       setErrorMsg('La dirección es obligatoria');
       return;
     }
+    if (!distrito.trim()) {
+      setErrorMsg('Elige el distrito');
+      return;
+    }
 
     setGuardando(true);
     try {
@@ -74,6 +81,7 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
         horario,
         hora_estimada: horaEstimada,
         direccion: direccion.trim(),
+        distrito: distrito.trim(),
         link_maps: linkMaps.trim(),
         precio_final: esRectificacion ? 0 : (Number(precioFinal) || 0),
         es_rectificacion: esRectificacion,
@@ -107,7 +115,7 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
             <div>
               <h3 className="font-extrabold text-[#F0F4F8] text-sm">Editar / Reprogramar</h3>
               <p className="text-[11px] text-[#8A9BB0] truncate max-w-[220px]">
-                {servicio.cliente_nombre} • {servicio.distrito}
+                {servicio.cliente_nombre} • {distrito || servicio.distrito}
               </p>
             </div>
           </div>
@@ -242,6 +250,23 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
               onChange={(e) => setHoraEstimada(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] focus:outline-none"
             />
+          </div>
+
+          {/* Distrito */}
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold text-[#8A9BB0] flex items-center gap-1">
+              <MapPin className="w-3 h-3 text-[#00CED1]" />
+              <span>Distrito:</span>
+            </label>
+            <select
+              value={distrito}
+              onChange={(e) => setDistrito(e.target.value)}
+              aria-label="Distrito"
+              className="w-full px-3 py-2 text-xs font-bold bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] focus:border-[#00CED1] focus:outline-none cursor-pointer"
+            >
+              {!distrito && <option value="">-- Elige el distrito --</option>}
+              {opcionesDistrito.map(d => (<option key={d} value={d}>{d}</option>))}
+            </select>
           </div>
 
           {/* Dirección */}
