@@ -1,3 +1,4 @@
+import { escucharCanal } from './realtimeHub';
 import { getMainSupabase } from './client';
 
 // =========================================================================
@@ -24,7 +25,7 @@ export interface MovimientoCaja {
   sincronizado?: boolean; // solo local: false mientras no llegue a Supabase
 }
 
-export { CATEGORIAS_EXCEL, leerMetaConcepto, limpiarConcepto, armarConcepto } from './cajaCategorias';
+export { CATEGORIAS_EXCEL, leerMetaConcepto, limpiarConcepto, armarConcepto, PRECIO_ESPUMA, armarConceptoEspuma, cantidadEspuma } from './cajaCategorias';
 export type { CategoriaExcel } from './cajaCategorias';
 import { limpiarConcepto } from './cajaCategorias';
 
@@ -229,6 +230,7 @@ export const guardarMovimiento = async (mov: MovimientoCaja, foto?: Blob | null)
   if (foto) await setFotoLocal(mov.id, foto);
   const local: MovimientoCaja = { ...mov, tiene_foto: Boolean(foto) || mov.tiene_foto, sincronizado: false };
   reemplazarLocal(local);
+  avisarCambioCaja();
 
   try {
     const enviado = await enviarMovimiento(local);
@@ -243,6 +245,7 @@ export const guardarMovimiento = async (mov: MovimientoCaja, foto?: Blob | null)
 export const eliminarMovimiento = async (mov: MovimientoCaja): Promise<void> => {
   escribirLocal(leerLocal().filter(m => m.id !== mov.id));
   delFotoLocal(mov.id);
+  avisarCambioCaja();
 
   if (mov.sincronizado === false) return; // nunca llegó a Supabase
 
@@ -372,20 +375,26 @@ export const procesarFoto = async (
 };
 
 // ---------------- Tiempo real: ver al instante lo que registran otros celulares ----------------
+export const EVENTO_CAJA_LOCAL = 'sumaq_caja_cambio';
+/** Avisa en este celular que Caja cambió (otras pantallas abiertas se refrescan al instante) */
+export const avisarCambioCaja = () => {
+  try { window.dispatchEvent(new Event(EVENTO_CAJA_LOCAL)); } catch { /* nada */ }
+};
+
 export const suscribirCaja = (onCambio: () => void): (() => void) => {
+  window.addEventListener(EVENTO_CAJA_LOCAL, onCambio);
+  const quitarLocal = () => window.removeEventListener(EVENTO_CAJA_LOCAL, onCambio);
   const supa = getMainSupabase();
-  if (!supa) return () => {};
+  if (!supa) return quitarLocal;
   try {
-    const canal = supa
-      .channel('sumaq_caja_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: TABLA }, () => onCambio())
-      .subscribe();
-    return () => {
-      try {
-        supa.removeChannel(canal);
-      } catch {}
-    };
+    const quitarRemoto = escucharCanal(
+      supa,
+      'sumaq_caja_realtime',
+      (canal, emitir) => canal.on('postgres_changes', { event: '*', schema: 'public', table: TABLA }, emitir),
+      onCambio
+    );
+    return () => { quitarLocal(); quitarRemoto(); };
   } catch {
-    return () => {};
+    return quitarLocal;
   }
 };

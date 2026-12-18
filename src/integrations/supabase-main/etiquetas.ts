@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { escucharCanal } from './realtimeHub';
 import { getMainSupabase } from './client';
 
 // =========================================================================
@@ -169,24 +170,27 @@ export const useEtiquetas = () => {
       temporizador = window.setTimeout(() => refrescarEtiquetas(), 300);
     };
     const supa = getMainSupabase();
-    let canal: ReturnType<NonNullable<typeof supa>['channel']> | null = null;
+    let quitarCanal: (() => void) | null = null;
     try {
-      canal = supa
-        ? supa
-            .channel('sumaq_etiquetas_realtime')
-            .on('postgres_changes', { event: '*', schema: 'public', table: T_CAT }, alCambiarRemoto)
-            .on('postgres_changes', { event: '*', schema: 'public', table: T_ASIG }, alCambiarRemoto)
-            .subscribe()
+      quitarCanal = supa
+        ? escucharCanal(
+            supa,
+            'sumaq_etiquetas_realtime',
+            (canal, emitir) => canal
+              .on('postgres_changes', { event: '*', schema: 'public', table: T_CAT }, emitir)
+              .on('postgres_changes', { event: '*', schema: 'public', table: T_ASIG }, emitir),
+            alCambiarRemoto
+          )
         : null;
     } catch {
-      canal = null;
+      quitarCanal = null;
     }
     return () => {
       window.removeEventListener(EVT, actualizar);
       window.removeEventListener('storage', actualizar);
       window.clearTimeout(temporizador);
       try {
-        if (supa && canal) supa.removeChannel(canal);
+        quitarCanal?.();
       } catch {
         /* nada */
       }

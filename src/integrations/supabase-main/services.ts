@@ -2,6 +2,7 @@ import {
   ServicioAgenda, Cliente, Empresa, CanalOrigen, 
   CategoriaCatalogo, Vehiculo, TurnoHorario, EstadoServicio, Operario 
 } from '../../types';
+import { escucharCanal } from './realtimeHub';
 import { getMainSupabase, isMainSupabaseConfigured } from './client';
 import { fetchOperarios, getOperariosCacheados } from '../supabase-operators/operators';
 import { normalizarTurno } from '../../utils/businessRules';
@@ -1079,24 +1080,15 @@ export const subscribeToServiciosRealtime = (onUpdate: () => void): (() => void)
   const supa = getMainSupabase();
   if (supa) {
     try {
-      const channel = supa.channel('sumaq_realtime_broadcast')
-        .on(
-          'broadcast',
-          { event: 'servicios_changed' },
-          () => onUpdate()
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'servicios_agenda' },
-          () => onUpdate()
-        )
-        .subscribe();
-
-      cleanups.push(() => {
-        try {
-          supa.removeChannel(channel);
-        } catch (e) {}
-      });
+      // Un solo canal compartido para todas las pantallas que escuchan (ver realtimeHub)
+      cleanups.push(escucharCanal(
+        supa,
+        'sumaq_realtime_broadcast',
+        (canal, emitir) => canal
+          .on('broadcast', { event: 'servicios_changed' }, emitir)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'servicios_agenda' }, emitir),
+        onUpdate
+      ));
     } catch (err) {}
   }
 

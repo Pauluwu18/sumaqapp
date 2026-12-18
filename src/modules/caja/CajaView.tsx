@@ -19,6 +19,7 @@ import { descargarReporteSemanal, lunesDeSemana } from './ReporteSemanal';
 import type { FiltroEstados } from './reporteSemanalCore';
 import { useEsEscritorio } from '../../utils/useMediaQuery';
 import { SueldosSemana } from './SueldosSemana';
+import { VentasEspuma } from './VentasEspuma';
 
 interface CajaViewProps {
   usuario: string;
@@ -668,6 +669,9 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
 
       {/* Puntos de los servicios terminados → sueldo de cada operario */}
       <SueldosSemana fecha={fecha} />
+
+      {/* Ventas de espumadoras: aparte de los reportes de servicios */}
+      <VentasEspuma fecha={fecha} />
 
       {/* Registro: en el celular va en la página; en PC, en una ventana flotante */}
       {esPC ? (
