@@ -4,7 +4,7 @@ import {
   Trash2, Truck, Search, MapPin, MessageCircle, Pencil, QrCode 
 } from 'lucide-react';
 import { Operario, Vehiculo, Cliente } from '../../types';
-import { fetchOperarios, getOperariosCacheados, saveOperarioToSupabase, deleteOperario } from '../../integrations/supabase-operators/operators';
+import { fetchOperarios, getOperariosCacheados, saveOperarioToSupabase, deleteOperario, ordenarOperarios } from '../../integrations/supabase-operators/operators';
 import { isOperatorsSupabaseConfigured } from '../../integrations/supabase-operators/client';
 import { 
   getVansPersonalizadas, 
@@ -44,6 +44,7 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
   const [sueldo, setSueldo] = useState<string>('25');
   const [enCapacitacion, setEnCapacitacion] = useState<boolean>(false);
   const [color, setColor] = useState<string>('#00CED1');
+  const [numero, setNumero] = useState<string>('');
   const [guardando, setGuardando] = useState<boolean>(false);
 
   // Estado para Clientes
@@ -99,6 +100,8 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
     setSueldo('25');
     setEnCapacitacion(false);
     setColor('#00CED1');
+    // Siguiente número libre
+    setNumero(String(Math.max(0, ...personas.map(p => p.numero || 0)) + 1));
     setMostrarModal(true);
   };
 
@@ -113,6 +116,7 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
     setSueldo(String(op.sueldo_por_servicio !== undefined ? op.sueldo_por_servicio : 25));
     setEnCapacitacion(Boolean(op.en_capacitacion));
     setColor(op.color || '#00CED1');
+    setNumero(op.numero ? String(op.numero) : '');
     setMostrarModal(true);
   };
 
@@ -149,6 +153,7 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
         sueldo_por_servicio: Number(sueldo) || 0,
         en_capacitacion: enCapacitacion,
         color,
+        numero: Number(numero) > 0 ? Number(numero) : undefined,
         estado: editando ? editando.estado : 'ACTIVO'
       });
 
@@ -409,7 +414,7 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
                 <p className="text-xs text-[#8A9BB0]">Agrega a las personas que atenderán las órdenes con "+ Nuevo".</p>
               </div>
             ) : (
-              personas.map(p => (
+              ordenarOperarios(personas).map(p => (
                 <div
                   key={p.id}
                   onClick={() => abrirEditarColaborador(p)}
@@ -420,7 +425,7 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
                       className="w-11 h-11 rounded-2xl flex items-center justify-center text-slate-950 font-black text-sm shrink-0 shadow-sm"
                       style={{ backgroundColor: p.color || '#00CED1' }}
                     >
-                      {p.nombres.charAt(0)}
+                      {p.numero ? p.numero : p.nombres.charAt(0)}
                     </div>
 
                     <div className="min-w-0 space-y-0.5">
@@ -668,6 +673,23 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
             </div>
 
             <form onSubmit={handleGuardarColaborador} className="space-y-3.5">
+              <div className="flex items-center gap-2">
+                <label className="text-[10px] font-bold text-[#8A9BB0] shrink-0">N° de operario</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  placeholder="Ej. 1"
+                  value={numero}
+                  onChange={(e) => setNumero(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                  className="w-20 px-3 py-2 text-sm font-black bg-[#111418] border border-[#2E3847] rounded-xl text-[#00CED1] focus:outline-none"
+                />
+                <span className="text-[10px] text-[#5A6D82]">Ordena la lista y el tablero (1, 2, 3…)</span>
+              </div>
+              {(() => {
+                const otro = personas.find(p => p.id !== editando?.id && p.numero && p.numero === Number(numero));
+                return otro ? <p className="text-[10px] font-bold text-amber-400 -mt-2">El N° {numero} ya lo tiene {otro.nombres}.</p> : null;
+              })()}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] font-bold text-[#8A9BB0] mb-1 block">Nombres *</label>

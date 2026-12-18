@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ChevronLeft, ChevronRight, Move, UserX } from 'lucide-react';
 import type { Operario, ServicioAgenda } from '../../types';
 import { updateServicioOperario } from '../../integrations/supabase-main/services';
+import { ordenarOperarios } from '../../integrations/supabase-operators/operators';
 import { calcularAlertas, ESTADO_INFO, siguienteEstado, aplicarEstado } from '../../utils/estadoAgenda';
 import type { EstadoServicio } from '../../types';
 import { ordenTurno, formatMontoSoles, getTodayKey } from '../../utils/businessRules';
@@ -123,10 +124,14 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     const f = ordenFijo.current;
     if (f.fecha !== fecha || f.ids.length === 0) {
       f.fecha = fecha;
-      f.ids = activosOps
-        .map((o, i) => ({ o, i, n: porTablero.get(o.id)?.length || 0 }))
-        .sort((a, z) => (z.n > 0 ? 1 : 0) - (a.n > 0 ? 1 : 0) || a.i - z.i)
-        .map(x => x.o.id);
+      // Si los operarios tienen número (Personas), el tablero sigue ese orden: 1, 2, 3…
+      const conNumero = activosOps.some(o => typeof o.numero === 'number' && o.numero > 0);
+      f.ids = conNumero
+        ? ordenarOperarios(activosOps).map(o => o.id)
+        : activosOps
+            .map((o, i) => ({ o, i, n: porTablero.get(o.id)?.length || 0 }))
+            .sort((a, z) => (z.n > 0 ? 1 : 0) - (a.n > 0 ? 1 : 0) || a.i - z.i)
+            .map(x => x.o.id);
     } else {
       // Operarios nuevos (o que se activaron) se agregan al final, sin mover a los demás
       for (const o of activosOps) if (!f.ids.includes(o.id)) f.ids.push(o.id);
@@ -342,7 +347,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
             className="grid grid-cols-2 md:grid-cols-4 gap-2 auto-rows-[var(--fila)] md:auto-rows-[calc(var(--fila)*2)]"
             style={{ ['--fila' as string]: 'calc((100dvh - 10.5rem) / 4)' }}
           >
-            {tableros.map((o, i) => tablero(o.id, nombreOp(o), porTablero.get(o.id) || [], o.color, i + 1))}
+            {tableros.map((o, i) => tablero(o.id, nombreOp(o), porTablero.get(o.id) || [], o.color, o.numero || i + 1))}
           </div>
         )}
       </div>

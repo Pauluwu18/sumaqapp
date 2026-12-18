@@ -123,6 +123,8 @@ export interface Operario {
   sueldo_por_servicio?: number;
   en_capacitacion?: boolean;
   color?: string;
+  /** Número del operario (1, 2, 3…) para ordenar las listas y el tablero */
+  numero?: number;
 }
 
 export interface Vehiculo {

@@ -17,6 +17,7 @@ interface OperarioMetadata {
   sueldo?: number;
   enCapacitacion?: boolean;
   sucursal?: string;
+  numero?: number;
 }
 
 const getStoredMeta = (idOrPhone: string): OperarioMetadata | null => {
@@ -50,6 +51,7 @@ export const encodeOperarioCargo = (
     sucursal?: string;
     apellidos?: string;
     nombres?: string;
+    numero?: number;
   } = {}
 ): string => {
   const cleanRol = (rol || 'Operario').replace(/\[[^\]]+\]/g, '').trim() || 'Operario';
@@ -60,6 +62,7 @@ export const encodeOperarioCargo = (
   if (meta.sucursal && meta.sucursal.trim()) tags.push(`[SUC:${meta.sucursal.trim()}]`);
   if (meta.apellidos && meta.apellidos.trim()) tags.push(`[APE:${meta.apellidos.trim()}]`);
   if (meta.nombres && meta.nombres.trim()) tags.push(`[NOM:${meta.nombres.trim()}]`);
+  if (typeof meta.numero === 'number' && meta.numero > 0) tags.push(`[NUM:${meta.numero}]`);
 
   return tags.length > 0 ? `${cleanRol} ${tags.join('')}` : cleanRol;
 };
@@ -72,6 +75,7 @@ export const decodeOperarioCargo = (cargo: string = '', nombreCompleto: string =
   const sucMatch = rawCargo.match(/\[SUC:([^\]]+)\]/);
   const apeMatch = rawCargo.match(/\[APE:([^\]]+)\]/);
   const nomMatch = rawCargo.match(/\[NOM:([^\]]+)\]/);
+  const numMatch = rawCargo.match(/\[NUM:(\d+)\]/);
 
   const cleanRol = rawCargo.replace(/\[[^\]]+\]/g, '').trim() || 'Operario';
   const dni = dniMatch ? dniMatch[1].trim() : '';
@@ -98,9 +102,19 @@ export const decodeOperarioCargo = (cargo: string = '', nombreCompleto: string =
     enCapacitacion,
     sucursal,
     nombres,
-    apellidos
+    apellidos,
+    numero: numMatch ? Number(numMatch[1]) : undefined
   };
 };
+
+/** Orden de las listas: por número de operario (1, 2, 3…); los que no tienen número van al final, por nombre */
+export const ordenarOperarios = (lista: Operario[]): Operario[] =>
+  [...lista].sort((a, b) => {
+    const na = typeof a.numero === 'number' && a.numero > 0 ? a.numero : Infinity;
+    const nb = typeof b.numero === 'number' && b.numero > 0 ? b.numero : Infinity;
+    if (na !== nb) return na - nb;
+    return (a.nombre_completo || a.nombres || '').localeCompare(b.nombre_completo || b.nombres || '', 'es');
+  });
 
 const getLocalOperators = (): Operario[] => {
   try {
@@ -112,7 +126,7 @@ const getLocalOperators = (): Operario[] => {
         if (cleaned.length !== parsed.length) {
           localStorage.setItem('sumaq_operators_local', JSON.stringify(cleaned));
         }
-        return cleaned;
+        return ordenarOperarios(cleaned);
       }
     }
     return DEFAULT_OPERARIOS;
@@ -161,6 +175,7 @@ const fetchOperariosRemoto = async (): Promise<Operario[]> => {
           const sucursal = decoded.sucursal !== 'Santa Anita' ? decoded.sucursal : (cached.sucursal || 'Santa Anita');
           const nombres = decoded.nombres || cached.nombres || d.nombres || rawName.split(' ')[0] || '';
           const apellidos = decoded.apellidos || cached.apellidos || d.apellidos || rawName.split(' ').slice(1).join(' ') || '';
+          const numero = decoded.numero ?? cached.numero;
 
           // Persistir en cache local para acceso rápido
           saveStoredMeta(d.id, d.telefono, {
@@ -169,7 +184,8 @@ const fetchOperariosRemoto = async (): Promise<Operario[]> => {
             apellidos,
             sueldo,
             enCapacitacion,
-            sucursal
+            sucursal,
+            numero
           });
 
           return {
@@ -184,12 +200,14 @@ const fetchOperariosRemoto = async (): Promise<Operario[]> => {
             estado: d.activo ? 'ACTIVO' : 'INACTIVO',
             sueldo_por_servicio: sueldo,
             en_capacitacion: enCapacitacion,
-            color: d.color || '#00CED1'
+            color: d.color || '#00CED1',
+            ...(numero ? { numero } : {})
           };
         });
 
-        setLocalOperators(mapped);
-        return mapped;
+        const ordenados = ordenarOperarios(mapped);
+        setLocalOperators(ordenados);
+        return ordenados;
       }
     } catch (e) {
       console.warn('Error cargando operarios de Supabase, usando local:', e);
@@ -221,6 +239,7 @@ export const saveOperario = async (operario: Partial<Operario>): Promise<Operari
   const telefono = (operario.telefono || '').trim();
   const color = operario.color || '#00CED1';
   const estado = operario.estado !== 'INACTIVO' ? 'ACTIVO' : 'INACTIVO';
+  const numero = typeof operario.numero === 'number' && operario.numero > 0 ? Math.round(operario.numero) : undefined;
 
   // Codificar metadatos en cargo para persistir 100% en Supabase sin pérdida
   const cargoEncoded = encodeOperarioCargo(rol, {
@@ -229,7 +248,8 @@ export const saveOperario = async (operario: Partial<Operario>): Promise<Operari
     enCapacitacion: enCap,
     sucursal,
     apellidos,
-    nombres
+    nombres,
+    numero
   });
 
   const dbPayload = {
@@ -252,7 +272,8 @@ export const saveOperario = async (operario: Partial<Operario>): Promise<Operari
     estado,
     sueldo_por_servicio: sueldo,
     en_capacitacion: enCap,
-    color
+    color,
+    ...(numero ? { numero } : {})
   };
 
   if (supa) {
@@ -293,7 +314,8 @@ export const saveOperario = async (operario: Partial<Operario>): Promise<Operari
     apellidos,
     sueldo,
     enCapacitacion: enCap,
-    sucursal
+    sucursal,
+    numero
   });
 
   // Actualizar lista local
