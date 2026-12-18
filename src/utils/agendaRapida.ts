@@ -1,5 +1,5 @@
 import { MetodoPago, CategoriaCatalogo, SubcategoriaCatalogo } from '../types';
-import { DISTRITOS_LIMA } from '../integrations/supabase-main/services';
+import { DISTRITOS_LIMA } from './distritos';
 
 /**
  * Datos que se leen del texto pegado para agendar rápido. Sirve para dos plantillas:

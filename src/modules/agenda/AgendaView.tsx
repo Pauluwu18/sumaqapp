@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
-  Sun, Sunset, Clock, Zap, MapPin, LayoutGrid, Map as MapaIcono 
+  Sun, Sunset, Clock, Zap, MapPin, LayoutGrid, Map as MapaIcono, Car as TaxiIcono 
 } from 'lucide-react';
 import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
 import { 
@@ -21,6 +21,7 @@ import { EtiquetasSheet } from './EtiquetasSheet';
 import { AgendaDetalleModal } from './AgendaDetalleModal';
 import { AgendaRapidaModal } from './AgendaRapidaModal';
 import { TableroOperarios } from './TableroOperarios';
+import { MensajeIdaModal } from './MensajeIdaModal';
 import { useAtras } from '../../utils/atras';
 const MapaDia = React.lazy(() => import('./MapaDia').then(m => ({ default: m.MapaDia })));
 import { calcularAlertas, EVENTO_AVISO, ponerAlDiaIngresos } from '../../utils/estadoAgenda';
@@ -63,6 +64,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [rapida, setRapida] = useState(false);
   const [tablero, setTablero] = useState(false);
   const [mapaAbierto, setMapaAbierto] = useState(false);
+  const [idaAbierta, setIdaAbierta] = useState(false);
   const [taxiPara, setTaxiPara] = useState<ServicioAgenda | null>(null);
 
   // Avisos cortos (ej. al terminar un servicio: ingreso a Caja y puntos del operario)
@@ -374,6 +376,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <span className="hidden sm:inline">Mapa</span>
             </button>
 
+            <button
+              onClick={() => setIdaAbierta(true)}
+              className="px-3 py-2 rounded-xl bg-[#181D22] hover:bg-[#252D38] border border-[#2E3847] flex items-center gap-1.5 text-[#F0F4F8] text-xs font-black transition cursor-pointer"
+              title="Mensaje de IDA: con quién va cada operario en el taxi"
+              aria-label="Mensaje de ida en taxi"
+            >
+              <TaxiIcono className="w-4 h-4 text-amber-400" />
+              <span className="hidden sm:inline">Ida</span>
+            </button>
+
             {onAgendaRapida && (
               <button
                 onClick={() => setRapida(true)}
@@ -559,6 +571,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           onClose={() => setTablero(false)}
         />
       )}
+
+      {idaAbierta && <MensajeIdaModal fecha={fecha} servicios={servicios} operarios={operarios} onClose={() => setIdaAbierta(false)} />}
 
       {mapaAbierto && (
         <React.Suspense fallback={<div className="fixed inset-0 z-[60] bg-[#0A0E11] flex items-center justify-center text-sm text-[#8A9BB0]">Cargando mapa…</div>}>

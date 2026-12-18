@@ -1,0 +1,4 @@
+node_modules
+# Sesión de WhatsApp (equivale a tener el celular abierto: NUNCA se sube)
+auth/
+.env
