@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { 
   X, Calendar, Clock, MapPin, DollarSign, 
-  Save, AlertTriangle, Truck, Sparkles 
+  Save, AlertTriangle, Truck, Sparkles, Trash2 
 } from 'lucide-react';
 import { ServicioAgenda, TurnoHorario, Vehiculo } from '../../types';
 import { updateServicio, getVansPersonalizadas, VANS_DEFAULT, getCatalogoPersonalizado, getPagoPorPunto, DISTRITOS_LIMA } from '../../integrations/supabase-main/services';
 import { puntosDeServicio } from '../../utils/puntos';
-import { HORAS_POR_TURNO, TURNOS, normalizarTurno } from '../../utils/businessRules';
+import { eliminarServicio } from '../../utils/estadoAgenda';
+import { HORAS_POR_TURNO, HORA_TURNO, TURNOS, normalizarTurno } from '../../utils/businessRules';
 
 interface EditServiceModalProps {
   servicio: ServicioAgenda;
@@ -20,7 +21,7 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
   onSuccess
 }) => {
   const [fecha, setFecha] = useState<string>(servicio.fecha);
-  const [horario, setHorario] = useState<TurnoHorario>(normalizarTurno(servicio.horario));
+  const [horario, setHorario] = useState<TurnoHorario>(normalizarTurno(servicio.horario, servicio.hora_estimada));
   const [horaEstimada, setHoraEstimada] = useState<string>(servicio.hora_estimada || '');
   const [direccion, setDireccion] = useState<string>(servicio.direccion);
   const [distrito, setDistrito] = useState<string>(servicio.distrito || '');
@@ -47,6 +48,21 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
   const [esRectificacion, setEsRectificacion] = useState<boolean>(Boolean(servicio.es_rectificacion));
   const [guardando, setGuardando] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [confirmarEliminar, setConfirmarEliminar] = useState<boolean>(false);
+
+  // Cliente que canceló: se borra el servicio de la agenda (y su ingreso en Caja si ya estaba terminado)
+  const handleEliminar = async () => {
+    setGuardando(true);
+    setErrorMsg('');
+    try {
+      await eliminarServicio(servicio);
+      onSuccess();
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'No se pudo eliminar el servicio');
+      setGuardando(false);
+    }
+  };
 
   const handleToggleRectificacion = (checked: boolean) => {
     setEsRectificacion(checked);
@@ -214,7 +230,11 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
               <label className="text-[10px] font-bold text-[#8A9BB0]">Turno:</label>
               <select
                 value={horario}
-                onChange={(e) => setHorario(e.target.value as TurnoHorario)}
+                onChange={(e) => {
+                  const t = e.target.value as TurnoHorario;
+                  setHorario(t);
+                  setHoraEstimada(HORA_TURNO[t]);
+                }}
                 className="w-full px-2.5 py-2 text-xs font-bold bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8]"
               >
                 {TURNOS.map(t => (<option key={t} value={t}>{t}</option>))}
@@ -396,6 +416,30 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
               <span>{guardando ? 'Guardando...' : 'Guardar Cambios'}</span>
             </button>
           </div>
+
+          {/* Eliminar: cuando el cliente cancela */}
+          {!confirmarEliminar ? (
+            <button
+              type="button"
+              onClick={() => setConfirmarEliminar(true)}
+              className="w-full py-2.5 bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 font-bold text-xs rounded-xl border border-rose-900/70 flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Eliminar servicio (cliente canceló)</span>
+            </button>
+          ) : (
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-800 space-y-2">
+              <p className="text-xs font-bold text-rose-200">
+                ¿Eliminar el servicio de {servicio.cliente_nombre}? Se quita de la agenda y del tablero{servicio.estado === 'COMPLETADO' ? ', y su ingreso de Caja' : ''}. No se puede deshacer.
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setConfirmarEliminar(false)} className="flex-1 py-2 bg-[#111418] text-[#8A9BB0] font-bold text-xs rounded-lg border border-[#2E3847] cursor-pointer">No, volver</button>
+                <button type="button" disabled={guardando} onClick={handleEliminar} className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white font-black text-xs rounded-lg flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60">
+                  <Trash2 className="w-3.5 h-3.5" /> {guardando ? 'Eliminando…' : 'Sí, eliminar'}
+                </button>
+              </div>
+            </div>
+          )}
         </form>
       </div>
     </div>

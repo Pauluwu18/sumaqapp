@@ -2,7 +2,7 @@ import {
   interpretarAgendaRapida, esAgendaArmada, emparejarServicios, leerHora, detectarDistrito,
   PLANTILLA_AGENDA, type BorradorAgenda, type ItemLeido
 } from '../../src/utils/agendaRapida.ts';
-import { HORAS_POR_TURNO, TURNOS } from '../../src/utils/businessRules.ts';
+import { FRANJAS, HORA_TURNO, turnoPorMinutos } from '../../src/utils/businessRules.ts';
 import type { CategoriaCatalogo, SubcategoriaCatalogo } from '../../src/types/index.ts';
 import type { ServicioNuevo } from './datos.ts';
 
@@ -73,18 +73,12 @@ Escribe *cancelar* en cualquier momento para empezar de nuevo.`;
 const armar = async (caso: Caso, d: Dependencias): Promise<{ resumen: ServicioNuevo; duplicado: boolean; texto: string }> => {
   const { b } = caso;
   // Turno y hora: igual que el formulario de la app
-  const franjas = HORAS_POR_TURNO['1er turno'];
-  let horario = '1er turno';
-  let hora = franjas[0];
+  let horario: string = '1er turno';
+  let hora = HORA_TURNO['1er turno'];
   if (b.hora) {
-    const r = leerHora(b.hora, franjas);
+    const r = leerHora(b.hora, FRANJAS);
     hora = r.hora;
-    if (r.minutos !== null) {
-      for (const t of TURNOS) {
-        const ini = leerHora(HORAS_POR_TURNO[t][0], franjas).minutos;
-        if (ini !== null && ini <= r.minutos) horario = t;
-      }
-    }
+    if (r.minutos !== null) horario = turnoPorMinutos(r.minutos);
   }
 
   const suma = caso.items.reduce((a, i) => a + i.precioUnidad * i.cantidad, 0);

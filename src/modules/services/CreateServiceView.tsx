@@ -29,7 +29,7 @@ import { cantidadYNombre, extraerLinkMaps, esLinkMaps, emparejarServicios, repar
 import { 
   getTodayKey, 
   getMananaKey, 
-  HORAS_POR_TURNO, TURNOS, 
+  HORAS_POR_TURNO, TURNOS, FRANJAS, turnoPorMinutos, 
   corteAsignacionYaPaso, 
   formatMontoSoles 
 } from '../../utils/businessRules';
@@ -58,19 +58,13 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   // Agenda rápida con la plantilla de agenda armada: fecha, hora y servicios vienen en el texto pegado
   const desdePlantilla = useMemo(() => {
     if (!borrador) return null;
-    const franjas = HORAS_POR_TURNO['1er turno'];
     let horarioLeido: TurnoHorario | null = null;
     let horaLeida: string | null = null;
     if (borrador.hora) {
-      const { hora, minutos } = leerHora(borrador.hora, franjas);
+      const { hora, minutos } = leerHora(borrador.hora, FRANJAS);
       horaLeida = hora;
-      if (minutos !== null) {
-        // El turno cuya hora sugerida es la más tardía que no pasa de la hora pegada
-        for (const t of TURNOS) {
-          const ini = leerHora(HORAS_POR_TURNO[t][0], franjas).minutos;
-          if (ini !== null && ini <= minutos) horarioLeido = t;
-        }
-      }
+      // El turno al que le toca esa hora (8am · 11:30am · 3pm · 5pm · 7pm)
+      if (minutos !== null) horarioLeido = turnoPorMinutos(minutos);
     }
     let itemsLeidos: ItemServicio[] | null = null;
     let dudosos: string[] = [];
@@ -671,7 +665,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           </div>
 
           {/* Turno */}
-          <div className="grid grid-cols-4 gap-2 pt-1">
+          <div className="grid grid-cols-5 gap-1.5 pt-1">
             {TURNOS.map(t => (
               <button
                 key={t}

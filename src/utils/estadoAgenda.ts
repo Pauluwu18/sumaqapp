@@ -4,7 +4,7 @@ import { kmEntreServicios } from './sugerenciaOperarios';
 import { buscarDuplicados } from './duplicados';
 import { nroServicioDelOperario } from './taxiServicio';
 import { puntosDeServicio } from './puntos';
-import { updateServicio, getCatalogoPersonalizado, getPagoPorPunto } from '../integrations/supabase-main/services';
+import { updateServicio, deleteServicioRecord, getCatalogoPersonalizado, getPagoPorPunto } from '../integrations/supabase-main/services';
 import { guardarMovimiento, eliminarMovimiento, horaLocalAhora, type MovimientoCaja } from '../integrations/supabase-main/caja';
 
 // =========================================================================
@@ -204,4 +204,18 @@ export const ponerAlDiaIngresos = async (
     }
   }
   return n;
+};
+
+/**
+ * Elimina un servicio (cliente que canceló). Si ya estaba terminado, también quita su ingreso de Caja
+ * para que la caja y los puntos no queden con un servicio que ya no existe.
+ */
+export const eliminarServicio = async (s: ServicioAgenda): Promise<void> => {
+  if (s.estado === 'COMPLETADO') {
+    await eliminarMovimiento({
+      id: idIngresoDeServicio(s.id), fecha: s.fecha, hora: '', tipo: 'ENTRADA', monto: 0, operario: '',
+      concepto: '', metodo_pago: '', foto_url: '', tiene_foto: false, registrado_por: '', created_at: ''
+    });
+  }
+  await deleteServicioRecord(s.id);
 };

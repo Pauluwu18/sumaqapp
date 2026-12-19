@@ -1,42 +1,83 @@
 import { TurnoHorario } from '../types';
 
-export const TURNOS: TurnoHorario[] = ['1er turno', '2do turno', '3er turno', '4to turno', '5to turno', '6to turno', '7mo turno'];
+export const TURNOS: TurnoHorario[] = ['1er turno', '2do turno', '3er turno', '4to turno', '5to turno'];
 
-/** Turnos antiguos (Mañana/Tarde/Extras) → equivalentes nuevos; cualquier valor desconocido cae en el 1er turno */
-export const normalizarTurno = (h: unknown): TurnoHorario => {
+/** Hora de llegada de cada turno (la primera opción al elegirlo) */
+export const HORA_TURNO: Record<TurnoHorario, string> = {
+  '1er turno': '8:00am - 8:30am Aprox',
+  '2do turno': '11:30am - 12:00pm Aprox',
+  '3er turno': '3:00pm - 3:30pm Aprox',
+  '4to turno': '5:00pm - 5:30pm Aprox',
+  '5to turno': '7:00pm Aprox'
+};
+
+/** Desde qué minuto del día empieza cada turno (8:00am · 11:30am · 3:00pm · 5:00pm · 7:00pm), con margen hacia atrás */
+const LIMITES: [number, TurnoHorario][] = [
+  [0, '1er turno'],
+  [10 * 60 + 30, '2do turno'], // desde 10:30am
+  [14 * 60, '3er turno'],      // desde 2:00pm
+  [16 * 60 + 30, '4to turno'], // desde 4:30pm
+  [18 * 60 + 30, '5to turno']  // desde 6:30pm
+];
+
+/** Turno que le toca a una hora (en minutos del día) */
+export const turnoPorMinutos = (min: number): TurnoHorario => {
+  let t: TurnoHorario = '1er turno';
+  for (const [desde, turno] of LIMITES) if (min >= desde) t = turno;
+  return t;
+};
+
+/** Minutos del día de la hora de inicio de un texto ("3:00pm - 3:30pm Aprox" → 900); null si no se entiende */
+export const minutosDeTexto = (v: unknown): number | null => {
+  const m = String(v ?? '').toLowerCase().match(/(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.\s*m\.?|p\.\s*m\.?)?/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const suf = (m[3] || '').replace(/[\s.]/g, '');
+  if (suf === 'pm' && h < 12) h += 12;
+  if (suf === 'am' && h === 12) h = 0;
+  if (!suf && h >= 1 && h <= 7) h += 12; // "4:00" sin am/pm en este negocio es de tarde
+  return h * 60 + Number(m[2] || 0);
+};
+
+/**
+ * Turnos antiguos → los 5 de ahora. Antes había 7 turnos (y antes Mañana/Tarde/Extras):
+ * se ubican por su hora de llegada; si no hay hora, por el turno viejo.
+ */
+const VIEJOS: Record<string, TurnoHorario> = {
+  '1er turno': '1er turno', '2do turno': '1er turno', '3er turno': '2do turno', '4to turno': '2do turno',
+  '5to turno': '3er turno', '6to turno': '3er turno', '7mo turno': '4to turno'
+};
+export const normalizarTurno = (h: unknown, hora?: unknown): TurnoHorario => {
   const v = String(h ?? '').trim();
+  const min = hora ? minutosDeTexto(hora) : null;
+  if (min !== null) return turnoPorMinutos(min);
   if ((TURNOS as string[]).includes(v)) return v as TurnoHorario;
+  if (VIEJOS[v]) return VIEJOS[v];
   if (/^ma[ñn]ana$/i.test(v)) return '1er turno';
-  if (/^tarde$/i.test(v)) return '2do turno';
-  if (/^extras?$/i.test(v)) return '3er turno';
+  if (/^tarde$/i.test(v)) return '3er turno';
+  if (/^extras?$/i.test(v)) return '4to turno';
   return '1er turno';
 };
 
-/** Posición 0..6 del turno (para ordenar) */
-export const ordenTurno = (h: unknown): number => TURNOS.indexOf(normalizarTurno(h));
+/** Posición 0..4 del turno (para ordenar) */
+export const ordenTurno = (h: unknown): number => Math.max(0, TURNOS.indexOf(normalizarTurno(h)));
 
-// Franjas de llegada disponibles (de 8:00am a 9:00pm); cualquier turno puede usar cualquiera
-const generarFranjas = (): string[] => {
-  const fmt = (min: number) => {
-    const h24 = Math.floor(min / 60);
-    const m = min % 60;
-    const suf = h24 >= 12 ? 'pm' : 'am';
-    const h = h24 % 12 === 0 ? 12 : h24 % 12;
-    return `${h}:${String(m).padStart(2, '0')}${suf}`;
-  };
-  const out: string[] = [];
-  for (let ini = 8 * 60; ini <= 20 * 60; ini += 30) out.push(`${fmt(ini)} - ${fmt(ini + 60)} Aprox`);
-  return out;
+// Franjas de media hora de 8:00am a 9:00pm (para escribir otra hora si hace falta)
+const fmtMin = (min: number) => {
+  const h24 = Math.floor(min / 60);
+  const m = min % 60;
+  const h = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h}:${String(m).padStart(2, '0')}${h24 >= 12 ? 'pm' : 'am'}`;
 };
-const FRANJAS = generarFranjas();
+export const FRANJAS: string[] = [];
+for (let ini = 8 * 60; ini <= 20 * 60 + 30; ini += 30) FRANJAS.push(`${fmtMin(ini)} - ${fmtMin(ini + 30)} Aprox`);
 
-// Hora sugerida al elegir cada turno (el usuario puede cambiarla)
-const INICIO_SUGERIDO: Record<TurnoHorario, number> = {
-  '1er turno': 0, '2do turno': 3, '3er turno': 6, '4to turno': 9, '5to turno': 12, '6to turno': 15, '7mo turno': 18
-};
-
+/** Horas de cada turno: la del turno primero y luego las medias horas que caen en ese turno */
 export const HORAS_POR_TURNO: Record<TurnoHorario, string[]> = Object.fromEntries(
-  TURNOS.map(t => [t, [...FRANJAS.slice(INICIO_SUGERIDO[t]), ...FRANJAS.slice(0, INICIO_SUGERIDO[t])]])
+  TURNOS.map(t => {
+    const propias = FRANJAS.filter(f => turnoPorMinutos(minutosDeTexto(f) ?? 0) === t && f !== HORA_TURNO[t]);
+    return [t, [HORA_TURNO[t], ...propias]];
+  })
 ) as Record<TurnoHorario, string[]>;
 
 /** Fecha 'YYYY-MM-DD' en la hora del teléfono (Perú). Antes usaba la hora UTC y desde las 7pm ya daba "mañana". */

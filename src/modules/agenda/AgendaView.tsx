@@ -24,7 +24,7 @@ import { TableroOperarios } from './TableroOperarios';
 import { MensajeIdaModal } from './MensajeIdaModal';
 import { useAtras } from '../../utils/atras';
 const MapaDia = React.lazy(() => import('./MapaDia').then(m => ({ default: m.MapaDia })));
-import { calcularAlertas, EVENTO_AVISO, ponerAlDiaIngresos } from '../../utils/estadoAgenda';
+import { calcularAlertas, EVENTO_AVISO, ponerAlDiaIngresos, eliminarServicio } from '../../utils/estadoAgenda';
 import { GastoTaxiModal } from './GastoTaxiModal';
 import { taxisPorServicio } from '../../utils/taxiServicio';
 import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../../integrations/supabase-main/caja';
@@ -53,7 +53,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [vehiculos, setVehiculos] = useState<Vehiculo[]>(() => getVansPersonalizadas());
   const [cargando, setCargando] = useState<boolean>(false);
   
-  // Turno seleccionado (1er a 7mo turno) y filtro por distrito
+  // Turno seleccionado (1er a 5to turno) y filtro por distrito
   const [filtroTurno, setFiltroTurno] = useState<TurnoHorario>('1er turno');
   const [filtroDistrito, setFiltroDistrito] = useState<string>('');
   const [busqueda, setBusqueda] = useState<string>('');
@@ -134,8 +134,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   };
 
   const handleCancelarServicio = async (id: string, cliente: string) => {
-    if (confirm(`¿Confirmas la cancelación del servicio de ${cliente}?`)) {
-      await deleteServicioRecord(id);
+    if (confirm(`¿Eliminar el servicio de ${cliente}? Se quita de la agenda y no se puede deshacer.`)) {
+      const s = servicios.find(x => x.id === id);
+      if (s) await eliminarServicio(s); else await deleteServicioRecord(id);
       cargarDatos(fecha, true);
     }
   };

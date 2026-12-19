@@ -391,7 +391,7 @@ const mapServicioRemoto = (item: any, allOperators: Operario[]): ServicioAgenda 
 
   return {
     ...item,
-    horario: normalizarTurno(item.horario),
+    horario: normalizarTurno(item.horario, item.hora_estimada),
     telefono_secundario: decTel2 || item.telefono_secundario || '',
     ...geoDeTexto(decGeo),
     ...(decPts !== '' && !isNaN(Number(decPts)) ? { puntos_manual: Number(decPts) } : {}),
@@ -421,7 +421,7 @@ const mapServiciosLocalesPorFecha = (fechaStr: string, allOperators: Operario[])
     .map(s => {
       const opIds = s.operario_ids || (s.operario_id ? [s.operario_id] : []);
       const operariosAsignados = allOperators.filter(o => opIds.includes(o.id));
-      return { ...s, horario: normalizarTurno(s.horario), operario_ids: opIds, operarios: operariosAsignados };
+      return { ...s, horario: normalizarTurno(s.horario, s.hora_estimada), operario_ids: opIds, operarios: operariosAsignados };
     });
 };
 
