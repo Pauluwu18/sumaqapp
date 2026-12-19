@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Check, Plus, Trash2, Tag } from 'lucide-react';
-import { ServicioAgenda } from '../../types';
+import { Operario, ServicioAgenda } from '../../types';
+import { ParadasPanel } from './ParadasPanel';
 import {
   useEtiquetas, crearEtiqueta, eliminarEtiqueta, alternarEtiquetaServicio, COLORES_ETIQUETA, EMOJIS_SUGERIDOS
 } from '../../integrations/supabase-main/etiquetas';
@@ -8,11 +9,14 @@ import {
 interface Props {
   /** Servicio al que se le ponen etiquetas. null = solo administrar el catálogo. */
   servicio: ServicioAgenda | null;
+  /** Para mostrar las paradas de ida/vuelta del servicio */
+  serviciosDelDia?: ServicioAgenda[];
+  operarios?: Operario[];
   onClose: () => void;
 }
 
 /** Hoja inferior (celular) / ventana (PC) para etiquetar un servicio y crear etiquetas nuevas. */
-export const EtiquetasSheet: React.FC<Props> = ({ servicio, onClose }) => {
+export const EtiquetasSheet: React.FC<Props> = ({ servicio, serviciosDelDia, operarios, onClose }) => {
   const { catalogo, asignaciones } = useEtiquetas();
   const [creando, setCreando] = useState(catalogo.length === 0);
   const [nombre, setNombre] = useState('');
@@ -35,7 +39,7 @@ export const EtiquetasSheet: React.FC<Props> = ({ servicio, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4 animate-in fade-in" onClick={onClose}>
+    <div className="fixed inset-0 z-[72] flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4 animate-in fade-in" onClick={onClose}>
       <div
         className="w-full sm:max-w-sm bg-[#181D22] border border-[#2E3847] rounded-t-3xl sm:rounded-2xl p-4 space-y-3 shadow-2xl max-h-[85vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
@@ -47,6 +51,10 @@ export const EtiquetasSheet: React.FC<Props> = ({ servicio, onClose }) => {
           </div>
           <button type="button" onClick={onClose} className="text-[#8A9BB0] hover:text-[#F0F4F8] cursor-pointer p-1" aria-label="Cerrar"><X className="w-5 h-5" /></button>
         </div>
+
+        {servicio && serviciosDelDia && operarios && (
+          <ParadasPanel servicio={servicio} servicios={serviciosDelDia} operarios={operarios} />
+        )}
 
         {!catalogo.length && !creando && <p className="text-xs text-[#8A9BB0]">Aún no hay etiquetas. Crea la primera.</p>}
 

@@ -11,6 +11,9 @@ import { SettingsView } from './modules/settings/SettingsView';
 import { CajaView } from './modules/caja/CajaView';
 import { WhatsAppSummary } from './modules/services/WhatsAppSummary';
 import { EditServiceModal } from './modules/services/EditServiceModal';
+import { ParadasSheet } from './modules/agenda/ParadasPanel';
+import { paradasPendientes } from './utils/paradas';
+import { getServiciosCacheadosPorFecha } from './integrations/supabase-main/services';
 import { revalidarSesion } from './integrations/supabase-main/perfiles';
 import { LoginView } from './modules/auth/LoginView';
 import { ServicioAgenda } from './types';
@@ -24,6 +27,8 @@ export default function App() {
   const [borrador, setBorrador] = useState<BorradorAgenda | null>(null); // datos de Agenda rápida
   const [sharingService, setSharingService] = useState<ServicioAgenda | null>(null);
   const [editingService, setEditingService] = useState<ServicioAgenda | null>(null);
+  // Después de agendar: elegir taxi de IDA (1er turno) y cómo vuelve (último servicio del operario)
+  const [paradas, setParadas] = useState<{ servicio: ServicioAgenda; compartir: boolean } | null>(null);
   const [toast, setToast] = useState<string>('');
   const [refreshKey, setRefreshKey] = useState<number>(0);
 
@@ -137,6 +142,13 @@ export default function App() {
     setActiveTab('agenda');
     setRefreshKey(prev => prev + 1);
 
+    const pend = paradasPendientes(savedService, getServiciosCacheadosPorFecha(savedService.fecha));
+    if (pend.ida || pend.vuelta) {
+      setParadas({ servicio: savedService, compartir: compartirDirecto });
+      showNotification(compartirDirecto ? '✨ ¡Cita guardada! Elige la ida/vuelta y luego se comparte' : '✅ Servicio guardado · elige la ida/vuelta');
+      return;
+    }
+
     if (compartirDirecto) {
       setSharingService(savedService);
       showNotification('✨ ¡Cita guardada! Lista para enviar por WhatsApp');
@@ -186,6 +198,16 @@ export default function App() {
           onNotify={showNotification}
         />
         {sharingService && <WhatsAppSummary servicio={sharingService} onClose={() => setSharingService(null)} />}
+        {paradas && (
+          <ParadasSheet
+            servicio={paradas.servicio}
+            onClose={() => {
+              if (paradas.compartir) setSharingService(paradas.servicio);
+              setParadas(null);
+            }}
+          />
+        )}
+
         {editingService && (
           <EditServiceModal
             servicio={editingService}
@@ -273,6 +295,15 @@ export default function App() {
           />
         )}
 
+        {paradas && (
+          <ParadasSheet
+            servicio={paradas.servicio}
+            onClose={() => {
+              if (paradas.compartir) setSharingService(paradas.servicio);
+              setParadas(null);
+            }}
+          />
+        )}
         {/* Modal de Compartir WhatsApp */}
         {sharingService && (
           <WhatsAppSummary

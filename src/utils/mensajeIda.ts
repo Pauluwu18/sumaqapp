@@ -2,6 +2,7 @@ import type { Operario, ServicioAgenda } from '../types';
 import { ordenTurno } from './businessRules';
 import { claveOperario } from './taxiServicio';
 import { formatearPrecioLimpio } from './whatsapp';
+import { SOLO, compararEnElDia, quienesVuelvenDesde, type ParadasDe } from './paradas';
 
 // =========================================================================
 // MENSAJE DE "IDA": con quién va cada operario en el taxi a su primer servicio (8:00 – 8:30am aprox).
@@ -60,7 +61,9 @@ export interface TaxiIda {
   personas: number;
 }
 
-export const armarTaxisIda = (servicios: ServicioAgenda[], operarios: Operario[]): TaxiIda[] => {
+export const armarTaxisIda = (servicios: ServicioAgenda[], operarios: Operario[], paradasDe?: ParadasDe): TaxiIda[] => {
+  // Con etiquetas de IDA en el día, mandan las etiquetas; si no hay ninguna, se usa la movilidad (TAXI 1, TAXI 2…)
+  const usaEtiquetas = !!paradasDe && servicios.some(s => s.estado !== 'CANCELADO' && paradasDe(s.id).ida);
   const nombreDe = (id: string) => {
     const o = operarios.find(x => x.id === id);
     return o ? claveOperario(o.nombres || o.nombre_completo || '') : '';
@@ -68,7 +71,7 @@ export const armarTaxisIda = (servicios: ServicioAgenda[], operarios: Operario[]
   const grupos = new Map<string, ServicioAgenda[]>();
   for (const s of servicios) {
     if (s.estado === 'CANCELADO' || ordenTurno(s.horario) !== 0) continue;
-    const taxi = taxiDe(s);
+    const taxi = usaEtiquetas ? paradasDe!(s.id).ida || null : taxiDe(s);
     if (!taxi) continue;
     grupos.set(taxi, [...(grupos.get(taxi) || []), s]);
   }
@@ -89,11 +92,15 @@ export const armarTaxisIda = (servicios: ServicioAgenda[], operarios: Operario[]
     .sort((a, b) => b.personas - a.personas);
 };
 
-export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], operarios: Operario[]): string => {
-  const taxis = armarTaxisIda(servicios, operarios);
-  if (!taxis.length) return '';
+const fechaCorta = (fecha: string) => {
   const d = new Date(`${fecha}T12:00:00`);
-  const cabecera = `❌IDA❌${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]} 📆`;
+  return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`;
+};
+
+export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], operarios: Operario[], paradasDe?: ParadasDe): string => {
+  const taxis = armarTaxisIda(servicios, operarios, paradasDe);
+  if (!taxis.length) return '';
+  const cabecera = `❌IDA❌${fechaCorta(fecha)} 📆`;
   const bloques = taxis.map(t =>
     [
       `TAXI ${t.personas}P🚕`,
@@ -101,4 +108,43 @@ export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], oper
     ].join('\n')
   );
   return `${cabecera}\n\n${bloques.join('\n\n')}`;
+};
+
+// =========================================================================
+// MENSAJE DE "VUELTA": desde el último servicio de cada operario.
+//
+//   🏠VUELTA🏠SAB 19 DIC 📆
+//
+//   TAXI 3P🚕
+//   1. SURCO(150) / JORGE 🧑🏻‍🔧
+//
+//   VUELVEN SOLOS 🚶
+//   • ATE(120) / CARLOS 🧑🏻‍🔧
+// =========================================================================
+export const armarMensajeVuelta = (fecha: string, servicios: ServicioAgenda[], operarios: Operario[], paradasDe: ParadasDe): string => {
+  const nombreDe = (id: string) => {
+    const o = operarios.find(x => x.id === id);
+    return o ? claveOperario(o.nombres || o.nombre_completo || '') : '';
+  };
+  const activos = servicios.filter(s => s.estado !== 'CANCELADO');
+  const grupos = new Map<string, { s: ServicioAgenda; quienes: string[] }[]>();
+  for (const s of [...activos].sort(compararEnElDia)) {
+    const g = paradasDe(s.id).vuelta;
+    const quienes = quienesVuelvenDesde(s, activos);
+    if (!g || !quienes.length) continue;
+    grupos.set(g, [...(grupos.get(g) || []), { s, quienes }]);
+  }
+  if (!grupos.size) return '';
+  const linea = ({ s, quienes }: { s: ServicioAgenda; quienes: string[] }) =>
+    `${nombreDistrito(s.distrito)}(${formatearPrecioLimpio((Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0)).replace('S/', '')}) / ${quienes.map(nombreDe).filter(Boolean).join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`;
+  const bloques = [...grupos.entries()]
+    .filter(([g]) => g !== SOLO)
+    .sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true }))
+    .map(([, lista]) => {
+      const personas = new Set(lista.flatMap(x => x.quienes)).size;
+      return [`TAXI ${personas}P🚕`, ...lista.map((x, i) => `${i + 1}. ${linea(x)}`)].join('\n');
+    });
+  const solos = grupos.get(SOLO);
+  if (solos?.length) bloques.push(['VUELVEN SOLOS 🚶', ...solos.map(x => `• ${linea(x)}`)].join('\n'));
+  return `🏠VUELTA🏠${fechaCorta(fecha)} 📆\n\n${bloques.join('\n\n')}`;
 };

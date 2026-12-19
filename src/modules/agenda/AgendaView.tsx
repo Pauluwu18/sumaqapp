@@ -635,7 +635,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         />
       )}
 
-      {idaAbierta && <MensajeIdaModal fecha={fecha} servicios={servicios} operarios={operarios} onClose={() => setIdaAbierta(false)} />}
+      {idaAbierta && <MensajeIdaModal fecha={fecha} servicios={servicios} operarios={operarios} onClose={() => setIdaAbierta(false)} onEtiquetar={svc => setEtiquetando(svc)} />}
 
       {mapaAbierto && (
         <React.Suspense fallback={<div className="fixed inset-0 z-[60] bg-[#0A0E11] flex items-center justify-center text-sm text-[#8A9BB0]">Cargando mapa…</div>}>
@@ -687,7 +687,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       )}
 
       {etiquetando && (
-        <EtiquetasSheet servicio={etiquetando === 'gestion' ? null : etiquetando} onClose={() => setEtiquetando(null)} />
+        <EtiquetasSheet servicio={etiquetando === 'gestion' ? null : etiquetando} serviciosDelDia={servicios} operarios={operarios} onClose={() => setEtiquetando(null)} />
       )}
     </div>
   );

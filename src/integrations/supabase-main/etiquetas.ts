@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { escucharCanal } from './realtimeHub';
 import { getMainSupabase } from './client';
+import { COLOR_IDA, COLOR_VUELTA, leerEtiquetaParada, nombreEtiquetaParada, type TipoParada } from '../../utils/paradas';
 
 // =========================================================================
 // ETIQUETAS DE AGENDA (estilo WhatsApp Business)
@@ -154,6 +155,31 @@ export const alternarEtiquetaServicio = async (servicioId: string, etiquetaId: s
   if (error) marcarSucio();
 };
 
+/** Devuelve la etiqueta con ese nombre; si no existe, la crea */
+const asegurarEtiqueta = async (nombre: string, color: string): Promise<Etiqueta> => {
+  const existente = leerEtiquetasLocal().catalogo.find(e => e.nombre.toLowerCase() === nombre.toLowerCase());
+  return existente || crearEtiqueta(nombre, color);
+};
+
+/**
+ * Pone la parada de IDA o VUELTA de un servicio (un solo grupo por tipo).
+ * grupo: 'TAXI 1', 'TAXI 2'… o 'SOLO' (solo vuelta). null = quitar la parada de ese tipo.
+ */
+export const ponerParadaServicio = async (servicioId: string, tipo: TipoParada, grupo: string | null): Promise<void> => {
+  const { catalogo, asignaciones } = leerEtiquetasLocal();
+  const porId = new Map(catalogo.map(e => [e.id, e]));
+  const deseada = grupo ? nombreEtiquetaParada(tipo, grupo).toLowerCase() : '';
+  // Quitar las otras etiquetas del mismo tipo
+  for (const id of asignaciones[servicioId] || []) {
+    const et = porId.get(id);
+    const p = et ? leerEtiquetaParada(et.nombre) : null;
+    if (p?.tipo === tipo && et!.nombre.toLowerCase() !== deseada) await alternarEtiquetaServicio(servicioId, id);
+  }
+  if (!grupo) return;
+  const et = await asegurarEtiqueta(nombreEtiquetaParada(tipo, grupo), tipo === 'IDA' ? COLOR_IDA : COLOR_VUELTA);
+  if (!(leerEtiquetasLocal().asignaciones[servicioId] || []).includes(et.id)) await alternarEtiquetaServicio(servicioId, et.id);
+};
+
 // ---------------- Hook ----------------
 export const useEtiquetas = () => {
   const [estado, setEstado] = useState(leerEtiquetasLocal);
@@ -201,5 +227,7 @@ export const useEtiquetas = () => {
   const etiquetasDe = (servicioId: string): Etiqueta[] =>
     (estado.asignaciones[servicioId] || []).map(id => porId.get(id)).filter((e): e is Etiqueta => Boolean(e));
 
-  return { catalogo: estado.catalogo, asignaciones: estado.asignaciones, etiquetasDe };
+  const nombresDe = (servicioId: string): string[] => etiquetasDe(servicioId).map(e => e.nombre);
+
+  return { catalogo: estado.catalogo, asignaciones: estado.asignaciones, etiquetasDe, nombresDe };
 };
