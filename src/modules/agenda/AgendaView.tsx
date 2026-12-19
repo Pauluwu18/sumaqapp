@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
@@ -10,7 +10,7 @@ import {
   getServiciosCacheadosPorFecha,
   deleteServicioRecord, 
   subscribeToServiciosRealtime,
-  reorderServicios,
+  guardarOrdenServicios,
   getVansPersonalizadas,
   VANS_DEFAULT 
 } from '../../integrations/supabase-main/services';
@@ -88,10 +88,6 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   useAtras(!!taxiPara, () => setTaxiPara(null));
 
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
-
-  // Estado para Drag and Drop
-  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const cargarDatos = async (fechaActual = fecha, silencioso = false) => {
     if (!silencioso) {
@@ -194,88 +190,158 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     );
   });
 
-  // Reordenar servicios (soporta tanto PC como Pantallas Táctiles / Android)
-  const handleReorder = async (fromIndex: number, toIndex: number) => {
-    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) {
-      setDraggedIndex(null);
-      setDragOverIndex(null);
-      return;
-    }
+  // ---------------------------------------------------------------------
+  // Arrastrar para acomodar: se agarra la tarjeta por el asa (los 6 puntos, a la izquierda),
+  // la tarjeta sigue al dedo, las demás se corren para hacerle espacio y al soltar se guarda
+  // el nuevo orden del turno (solo el campo `orden`, nada más del servicio).
+  // Solo dentro del mismo turno: pasar a otro turno cambiaría su horario.
+  // ---------------------------------------------------------------------
+  const listaRef = useRef<HTMLDivElement>(null);
+  const filtradosRef = useRef<ServicioAgenda[]>([]);
+  filtradosRef.current = serviciosFiltrados;
+  const delTurnoRef = useRef<ServicioAgenda[]>([]);
+  delTurnoRef.current = serviciosDelTurno;
+  const [arrastre, setArrastre] = useState<{ id: string; desde: number; hacia: number; dy: number; alto: number } | null>(null);
+  const arrastreRef = useRef<{
+    id: string; desde: number; hacia: number; alto: number;
+    centro0: number;      // centro de la tarjeta al levantarla (coordenadas de la página)
+    dedo0: number;        // posición del dedo al levantarla (coordenadas de la página)
+    centros: number[];    // centro de las demás tarjetas al levantarla (coordenadas de la página)
+    y: number;            // dedo en pantalla
+    arriba: number;       // borde de arriba visible (debajo de la barra fija)
+  } | null>(null);
+  const autoScroll = useRef(0);
+  const ultimoSoltar = useRef(0);
 
-    const list = [...serviciosFiltrados];
-    const [moved] = list.splice(fromIndex, 1);
-    list.splice(toIndex, 0, moved);
-
-    // Asignar nuevo orden numérico
-    list.forEach((item, idx) => {
-      item.orden = idx;
-    });
-
-    // Actualizar estado local inmediatamente
-    const otrosServicios = servicios.filter(s => s.horario !== filtroTurno);
-    setServicios([...otrosServicios, ...list]);
-    setDraggedIndex(null);
-    setDragOverIndex(null);
-
-    // Persistir orden en Supabase y notificar en tiempo real
-    await reorderServicios(list);
+  const moverArrastre = (y: number) => {
+    const a = arrastreRef.current;
+    if (!a) return;
+    a.y = y;
+    const centro = a.centro0 + (y + window.scrollY) - a.dedo0;
+    const hacia = a.centros.filter(c => c < centro).length;
+    a.hacia = hacia;
+    setArrastre({ id: a.id, desde: a.desde, hacia, dy: centro - a.centro0, alto: a.alto });
+    // Cerca del borde de arriba o de abajo la pantalla se desplaza sola (más rápido cuanto más cerca)
+    const abajo = window.innerHeight - 90; // barra de abajo
+    autoScroll.current = y < a.arriba + 70
+      ? -Math.min(18, 4 + (a.arriba + 70 - y) / 4)
+      : y > abajo - 70 ? Math.min(18, 4 + (y - (abajo - 70)) / 4) : 0;
   };
 
-  // Drag & Drop para PC / Mouse
-  const handleDragStart = (e: React.DragEvent, index: number) => {
-    setDraggedIndex(index);
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', String(index));
-    }
-  };
-
-  const handleDragOver = (e: React.DragEvent, index: number) => {
+  const iniciarArrastre = (id: string, e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const tarjetas = [...(listaRef.current?.querySelectorAll<HTMLElement>('[data-agenda-id]') || [])];
+    const desde = tarjetas.findIndex(t => t.dataset.agendaId === id);
+    if (desde < 0 || tarjetas.length < 2) return;
     e.preventDefault();
-    if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = 'move';
-    }
-    if (dragOverIndex !== index) {
-      setDragOverIndex(index);
-    }
+    e.stopPropagation();
+    const sy = window.scrollY;
+    const cajas = tarjetas.map(t => t.getBoundingClientRect());
+    const propia = cajas[desde];
+    const vecina = cajas[desde + 1] || cajas[desde - 1];
+    const hueco = desde + 1 < cajas.length ? vecina.top - propia.bottom : propia.top - vecina.bottom;
+    const alto = propia.height + Math.max(0, hueco);
+    // Una tarjeta se corre cuando el centro de la levantada pasa por su centro
+    const centros = cajas
+      .map((r, i) => ({ c: r.top + r.height / 2 + sy, i }))
+      .filter(x => x.i !== desde)
+      .map(x => x.c);
+    const barra = listaRef.current?.closest('.pb-28')?.querySelector<HTMLElement>('.sticky');
+    arrastreRef.current = {
+      id, desde, hacia: desde, alto,
+      centro0: propia.top + propia.height / 2 + sy,
+      dedo0: e.clientY + sy,
+      centros,
+      y: e.clientY,
+      arriba: Math.max(0, barra?.getBoundingClientRect().bottom || 0)
+    };
+    setArrastre({ id, desde, hacia: desde, dy: 0, alto });
+    document.body.style.userSelect = 'none';
+    try { navigator.vibrate?.(25); } catch (_) {}
   };
 
-  const handleDrop = async (e: React.DragEvent, dropIndex: number) => {
-    e.preventDefault();
-    const sourceIndex = draggedIndex;
-    if (sourceIndex !== null && sourceIndex !== dropIndex) {
-      await handleReorder(sourceIndex, dropIndex);
-    } else {
-      setDraggedIndex(null);
-      setDragOverIndex(null);
-    }
+  // Mover el servicio dentro del turno completo (aunque haya filtro de distrito, etiqueta o búsqueda)
+  const reordenar = async (id: string, hacia: number) => {
+    const filtrados = filtradosRef.current;
+    const movido = filtrados.find(s => s.id === id);
+    const sinEl = filtrados.filter(s => s.id !== id);
+    if (!movido || !sinEl.length) return;
+    const turno = delTurnoRef.current.filter(s => s.id !== id);
+    const pos = hacia < sinEl.length
+      ? turno.findIndex(s => s.id === sinEl[hacia].id)
+      : turno.findIndex(s => s.id === sinEl[sinEl.length - 1].id) + 1;
+    if (pos < 0) return;
+    turno.splice(pos, 0, movido);
+    const nuevoOrden = new Map(turno.map((s, i) => [s.id, i]));
+    const cambios = turno
+      .map((s, i) => ({ id: s.id, orden: i, antes: Number(s.orden) || 0 }))
+      .filter(c => c.orden !== c.antes)
+      .map(({ id, orden }) => ({ id, orden }));
+    if (!cambios.length) return;
+    // En pantalla al instante; Supabase se guarda en segundo plano
+    setServicios(prev => prev.map(s => nuevoOrden.has(s.id) ? { ...s, orden: nuevoOrden.get(s.id) } : s));
+    const fallidos = await guardarOrdenServicios(cambios);
+    if (fallidos) window.dispatchEvent(new CustomEvent(EVENTO_AVISO, { detail: 'No se pudo guardar el nuevo orden. Revisa tu conexión.' }));
   };
 
-  const handleDragEnd = () => {
-    setDraggedIndex(null);
-    setDragOverIndex(null);
-  };
+  useEffect(() => {
+    const alMover = (e: PointerEvent) => {
+      if (!arrastreRef.current) return;
+      e.preventDefault();
+      moverArrastre(e.clientY);
+    };
+    // Mientras se arrastra, el dedo no desplaza la pantalla
+    const alTocarMover = (e: TouchEvent) => {
+      if (arrastreRef.current && e.cancelable) e.preventDefault();
+    };
+    const alSoltar = () => {
+      const a = arrastreRef.current;
+      if (!a) return;
+      arrastreRef.current = null;
+      autoScroll.current = 0;
+      ultimoSoltar.current = Date.now();
+      document.body.style.userSelect = '';
+      setArrastre(null);
+      if (a.hacia !== a.desde) reordenar(a.id, a.hacia);
+    };
+    document.addEventListener('pointermove', alMover, { passive: false });
+    document.addEventListener('touchmove', alTocarMover, { passive: false });
+    document.addEventListener('pointerup', alSoltar);
+    document.addEventListener('pointercancel', alSoltar);
+    const intervalo = window.setInterval(() => {
+      const a = arrastreRef.current;
+      if (!a || !autoScroll.current) return;
+      const antes = window.scrollY;
+      window.scrollBy(0, autoScroll.current);
+      if (window.scrollY !== antes) moverArrastre(a.y);
+    }, 16);
+    return () => {
+      document.removeEventListener('pointermove', alMover);
+      document.removeEventListener('touchmove', alTocarMover);
+      document.removeEventListener('pointerup', alSoltar);
+      document.removeEventListener('pointercancel', alSoltar);
+      window.clearInterval(intervalo);
+      document.body.style.userSelect = '';
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Drag & Drop Táctil para Móviles (Android / iOS)
-  const handleTouchDragStart = (index: number) => {
-    setDraggedIndex(index);
-    setDragOverIndex(index);
-  };
+  // Al cambiar de día, turno o filtro se suelta lo que se estuviera arrastrando
+  useEffect(() => {
+    if (!arrastreRef.current) return;
+    arrastreRef.current = null;
+    autoScroll.current = 0;
+    document.body.style.userSelect = '';
+    setArrastre(null);
+  }, [fecha, filtroTurno, filtroDistrito, filtroEtiqueta, busqueda]);
 
-  const handleTouchDragOver = (targetIndex: number) => {
-    if (dragOverIndex !== targetIndex) {
-      setDragOverIndex(targetIndex);
-    }
-  };
-
-  const handleTouchDragEnd = async () => {
-    const sourceIndex = draggedIndex;
-    const targetIndex = dragOverIndex;
-    if (sourceIndex !== null && targetIndex !== null && sourceIndex !== targetIndex) {
-      await handleReorder(sourceIndex, targetIndex);
-    }
-    setDraggedIndex(null);
-    setDragOverIndex(null);
+  // Cuánto se corre cada tarjeta mientras se arrastra otra
+  const desplazamiento = (idx: number): number => {
+    if (!arrastre) return 0;
+    const { desde, hacia, dy, alto } = arrastre;
+    if (idx === desde) return dy;
+    if (desde < hacia && idx > desde && idx <= hacia) return -alto;
+    if (desde > hacia && idx >= hacia && idx < desde) return alto;
+    return 0;
   };
 
   const totalRecaudadoTurno = serviciosFiltrados
@@ -506,7 +572,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </div>
 
         {/* 4. Lista de Filas Reordenables */}
-        <div className="space-y-1.5 lg:space-y-1.5 pt-1.5 lg:pt-0">
+        <div ref={listaRef} className="space-y-1.5 lg:space-y-1.5 pt-1.5 lg:pt-0">
           {cargando ? (
             <div className="py-24 text-center text-xs text-[#8A9BB0] space-y-2">
               <RefreshCw className="w-6 h-6 animate-spin mx-auto text-[#00CED1]" />
@@ -536,15 +602,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 onShare={onShareService}
                 onEdit={onEditService}
                 onCancel={handleCancelarServicio}
-                onDragStart={handleDragStart}
-                onDragOver={handleDragOver}
-                onDrop={handleDrop}
-                onDragEnd={handleDragEnd}
-                isDragging={draggedIndex === idx}
-                onTouchDragStart={handleTouchDragStart}
-                onTouchDragOver={handleTouchDragOver}
-                onTouchDragEnd={handleTouchDragEnd}
-                isDragOverTarget={dragOverIndex === idx && draggedIndex !== null && draggedIndex !== idx}
+                onAgarrar={iniciarArrastre}
+                levantada={arrastre?.id === svc.id}
+                hayArrastre={!!arrastre}
+                desplazamiento={desplazamiento(idx)}
+                recienSoltado={() => !!arrastreRef.current || Date.now() - ultimoSoltar.current < 400}
                 etiquetas={etiquetasDe(svc.id)}
                 onEtiquetar={setEtiquetando}
                 onVer={setViendo}

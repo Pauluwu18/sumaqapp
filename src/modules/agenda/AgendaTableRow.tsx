@@ -21,15 +21,16 @@ interface AgendaTableRowProps {
   onShare: (svc: ServicioAgenda) => void;
   onEdit: (svc: ServicioAgenda) => void;
   onCancel: (id: string, cliente: string) => void;
-  onDragStart: (e: React.DragEvent, index: number) => void;
-  onDragOver: (e: React.DragEvent, index: number) => void;
-  onDrop: (e: React.DragEvent, index: number) => void;
-  onDragEnd: () => void;
-  isDragging: boolean;
-  onTouchDragStart: (index: number) => void;
-  onTouchDragOver: (targetIndex: number) => void;
-  onTouchDragEnd: () => void;
-  isDragOverTarget?: boolean;
+  /** Agarrar la tarjeta por el asa (6 puntos) para arrastrarla y cambiar su orden */
+  onAgarrar?: (id: string, e: React.PointerEvent) => void;
+  /** Esta tarjeta es la que se está arrastrando */
+  levantada?: boolean;
+  /** Se está arrastrando alguna tarjeta de la lista */
+  hayArrastre?: boolean;
+  /** Cuánto se corre la tarjeta (px) mientras se arrastra */
+  desplazamiento?: number;
+  /** Acaba de soltarse un arrastre: el toque no abre la tarjeta */
+  recienSoltado?: () => boolean;
   /** Etiquetas del servicio y acción de etiquetar (mantener presionado o clic derecho) */
   etiquetas?: Etiqueta[];
   onEtiquetar?: (svc: ServicioAgenda) => void;
@@ -51,15 +52,11 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   onShare,
   onEdit,
   onCancel,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  onDragEnd,
-  isDragging,
-  onTouchDragStart,
-  onTouchDragOver,
-  onTouchDragEnd,
-  isDragOverTarget,
+  onAgarrar,
+  levantada = false,
+  hayArrastre = false,
+  desplazamiento = 0,
+  recienSoltado,
   etiquetas = [],
   onEtiquetar,
   onVer,
@@ -92,45 +89,12 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
     setModalExtra(false);
   };
 
-  // Handlers para arrastrar en móviles (Android / iOS)
-  const handleTouchStart = () => {
-    onTouchDragStart(index);
-    if (typeof window !== 'undefined' && window.navigator && window.navigator.vibrate) {
-      try {
-        window.navigator.vibrate(30);
-      } catch (_) {}
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-
-    // Evitar scroll nativo ÚNICAMENTE cuando se arrastra desde el icono grip
-    if (e.cancelable) {
-      e.preventDefault();
-    }
-
-    const elem = document.elementFromPoint(touch.clientX, touch.clientY);
-    const targetRow = elem?.closest('[data-agenda-row-index]');
-    if (targetRow) {
-      const targetIdx = Number(targetRow.getAttribute('data-agenda-row-index'));
-      if (!isNaN(targetIdx)) {
-        onTouchDragOver(targetIdx);
-      }
-    }
-  };
-
-  const handleTouchEnd = () => {
-    onTouchDragEnd();
-  };
-
   // Mantener presionado (celular) o clic derecho (PC) abre las etiquetas.
   // Se ignora sobre botones, selectores y el asa de arrastre para no estorbar sus gestos.
   const lpTimer = useRef<number | undefined>(undefined);
   const lpInicio = useRef<{ x: number; y: number } | null>(null);
   const lpDisparado = useRef(false);
-  const esControl = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('button, select, input, textarea, a, [draggable="true"]');
+  const esControl = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('button, select, input, textarea, a, [data-asa]');
   const cancelarLp = () => {
     window.clearTimeout(lpTimer.current);
     lpInicio.current = null;
@@ -189,8 +153,10 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
     <div
       ref={rowRef}
       data-agenda-row-index={index}
+      data-agenda-id={servicio.id}
       onClick={(e) => {
         if (lpDisparado.current) { lpDisparado.current = false; return; }
+        if (recienSoltado?.()) return;
         if (modalExtra || !onVer || esControl(e.target) || window.getSelection()?.toString()) return;
         onVer(servicio);
       }}
@@ -207,35 +173,30 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           lpDisparado.current = false;
         }
       }}
-      style={{ WebkitTouchCallout: 'none', borderLeftWidth: 3, borderLeftColor: alertas.some(a => a.tipo !== 'lejos') ? '#ef4444' : estadoInfo.color } as React.CSSProperties}
-      onDragOver={(e) => onDragOver(e, index)}
-      onDrop={(e) => onDrop(e, index)}
-      className={`group relative bg-[#13171C] hover:bg-[#181D23] cursor-pointer border rounded-xl px-2.5 py-1.5 lg:px-4 lg:py-3 transition-all ${
-        isDragging 
-          ? 'opacity-35 border-dashed border-[#00CED1] scale-[0.99] shadow-xl' 
-          : isDragOverTarget
-            ? 'border-t-2 border-t-[#00CED1] border-[#00CED1]/50 bg-[#16212B] shadow-lg shadow-[#00CED1]/10'
-            : 'border-[#232B36]'
+      style={{
+        WebkitTouchCallout: 'none',
+        borderLeftWidth: 3,
+        borderLeftColor: alertas.some(a => a.tipo !== 'lejos') ? '#ef4444' : estadoInfo.color,
+        // Mientras se arrastra: la tarjeta levantada sigue al dedo y las demás se corren suavemente
+        transform: levantada ? `translateY(${desplazamiento}px) scale(1.02)` : desplazamiento ? `translateY(${desplazamiento}px)` : undefined,
+        transition: hayArrastre && !levantada ? 'transform 160ms ease' : undefined,
+        zIndex: levantada ? 15 : undefined,
+      } as React.CSSProperties}
+      className={`group relative bg-[#13171C] cursor-pointer border rounded-xl px-2.5 py-1.5 lg:px-4 lg:py-3 ${hayArrastre ? '' : 'hover:bg-[#181D23] transition-colors'} ${
+        levantada
+          ? 'border-[#00CED1] bg-[#16212B] shadow-2xl shadow-black/60 ring-1 ring-[#00CED1]/40'
+          : 'border-[#232B36]'
       } ${isCancelado ? 'opacity-50 line-through' : ''}`}
     >
       {/* Celular: tarjeta compacta de 2-3 líneas. Todo lo demás se ve y asigna al tocarla. */}
       <div className="lg:hidden flex items-center gap-2">
         <div
-          draggable={true}
-          onDragStart={(e) => {
-            if (rowRef.current && e.dataTransfer) {
-              e.dataTransfer.effectAllowed = 'move';
-              try { e.dataTransfer.setDragImage(rowRef.current, 25, 25); } catch (_) {}
-            }
-            onDragStart(e, index);
-          }}
-          onDragEnd={onDragEnd}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchEnd}
-          className="w-6 h-8 flex items-center justify-center rounded-lg text-[#00CED1]/80 active:bg-[#00CED1]/20 shrink-0 touch-none select-none -ml-1"
-          aria-label="Arrastrar fila"
+          data-asa=""
+          onPointerDown={(e) => onAgarrar?.(servicio.id, e)}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`self-stretch w-9 -ml-2.5 -my-1.5 flex items-center justify-center rounded-l-xl shrink-0 touch-none select-none cursor-grab active:cursor-grabbing ${levantada ? 'text-[#00CED1] bg-[#00CED1]/15' : 'text-[#00CED1]/80 active:bg-[#00CED1]/20'}`}
+          title="Arrastra para acomodar"
+          aria-label="Arrastrar para acomodar"
         >
           <GripVertical className="w-4 h-4" />
         </div>
@@ -276,23 +237,11 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
           
           {/* GRIP HANDLE OFICIAL: SOLO se arrastra tocando esta zona señalada */}
           <div 
-            draggable={true}
-            onDragStart={(e) => {
-              if (rowRef.current && e.dataTransfer) {
-                e.dataTransfer.effectAllowed = 'move';
-                try {
-                  e.dataTransfer.setDragImage(rowRef.current, 25, 25);
-                } catch (_) {}
-              }
-              onDragStart(e, index);
-            }}
-            onDragEnd={onDragEnd}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
-            onTouchCancel={handleTouchEnd}
+            data-asa=""
+            onPointerDown={(e) => onAgarrar?.(servicio.id, e)}
+            onContextMenu={(e) => e.preventDefault()}
             className="w-10 h-10 sm:w-7 sm:h-7 flex items-center justify-center rounded-xl sm:rounded-lg text-[#00CED1] hover:text-cyan-300 bg-[#00CED1]/10 sm:bg-transparent hover:bg-[#00CED1]/20 active:bg-[#00CED1]/30 transition shrink-0 cursor-grab active:cursor-grabbing touch-none select-none -ml-1 sm:ml-0"
-            title="Toca o arrastra aquí para reordenar"
+            title="Arrastra para acomodar"
             aria-label="Arrastrar fila"
           >
             <GripVertical className="w-5 h-5 sm:w-4 sm:h-4 stroke-[2.5]" />

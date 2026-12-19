@@ -673,6 +673,38 @@ export const reorderServicios = async (reordered: ServicioAgenda[]): Promise<voi
   notifyServiciosChange();
 };
 
+/**
+ * Guarda el lugar de cada servicio en la lista de su turno (solo el campo `orden`).
+ * Recibe únicamente los que cambiaron. Devuelve cuántos no se pudieron guardar en Supabase.
+ */
+export const guardarOrdenServicios = async (cambios: { id: string; orden: number }[]): Promise<number> => {
+  if (!cambios.length) return 0;
+  const supa = getMainSupabase();
+  const list = getLocalServices();
+  for (const c of cambios) {
+    const item = list.find(s => s.id === c.id);
+    if (item) item.orden = c.orden;
+  }
+  setLocalServices(list);
+
+  let fallidos = 0;
+  if (supa) {
+    const resultados = await Promise.all(cambios
+      .filter(c => !c.id.startsWith('srv-'))
+      .map(async c => {
+        try {
+          const { error } = await supa.from('servicios_agenda').update({ orden: c.orden }).eq('id', c.id);
+          return !error;
+        } catch {
+          return false;
+        }
+      }));
+    fallidos = resultados.filter(ok => !ok).length;
+  }
+  notifyServiciosChange();
+  return fallidos;
+};
+
 // =========================================================================
 // ACTUALIZAR ASIGNACIÓN DIRECTA DE OPERARIO DESDE LA TABLA
 // =========================================================================
