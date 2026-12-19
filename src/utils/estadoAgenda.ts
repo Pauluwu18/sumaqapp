@@ -53,12 +53,12 @@ export const calcularAlertas = (servicios: ServicioAgenda[], operarios: Operario
     return (o?.nombres || o?.nombre_completo || 'El operario').split(' ')[0];
   };
 
-  // Mismo cliente agendado dos veces el mismo día
+  // Mismo servicio (misma dirección y mismos ítems) agendado dos veces el mismo día
   for (const s of servicios) {
     if (s.estado === 'CANCELADO') continue;
     const otros = buscarDuplicados(s, servicios);
     if (otros.length) {
-      agregar(s.id, { tipo: 'duplicado', texto: `Posible duplicado: ${s.cliente_nombre} tiene ${otros.length === 1 ? 'otro servicio' : `${otros.length} servicios más`} este día (${otros.map(o => o.horario).join(', ')})` });
+      agregar(s.id, { tipo: 'duplicado', texto: `Posible duplicado: misma dirección y mismos ítems que ${otros.length === 1 ? 'otro servicio' : `${otros.length} servicios más`} este día (${otros.map(o => o.horario).join(', ')})` });
     }
   }
 

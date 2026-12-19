@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import type { CategoriaCatalogo, SubcategoriaCatalogo } from '../../src/types/index.ts';
+import { esDuplicado } from '../../src/utils/duplicados.ts';
 
 // Mismo proyecto de Supabase que usa la app (clave pública, igual que en la app).
 const URL = process.env.SUPABASE_URL || 'https://eszshwdyvfuzynnvedxi.supabase.co';
@@ -55,11 +56,11 @@ export const agregarAlCatalogo = async (nombre: string, precio: number, etiqueta
   return sub;
 };
 
-/** ¿Ya hay un servicio de este celular ese día? (para avisar antes de duplicar) */
-export const existeServicio = async (fecha: string, telefono: string): Promise<boolean> => {
-  if (!telefono) return false;
-  const { data } = await supa.from('servicios_agenda').select('id,estado').eq('fecha', fecha).eq('telefono', telefono);
-  return (data || []).some(s => s.estado !== 'CANCELADO');
+/** ¿Ya hay ese día un servicio con la misma dirección y los mismos ítems? (para avisar antes de duplicar) */
+export const existeServicio = async (fecha: string, direccion: string, detalle: string): Promise<boolean> => {
+  if (!direccion) return false;
+  const { data } = await supa.from('servicios_agenda').select('id,estado,direccion,servicio_detalle').eq('fecha', fecha);
+  return (data || []).some(s => s.estado !== 'CANCELADO' && esDuplicado({ direccion, servicio_detalle: detalle }, s));
 };
 
 /** Guarda el servicio igual que la app (mismas columnas). Devuelve el id. */

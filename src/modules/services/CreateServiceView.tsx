@@ -310,10 +310,29 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const advertenciaCorte = corteAsignacionYaPaso(fecha);
 
   // Guardar servicio
-  // Mismo cliente ya agendado ese día (mismo celular, o mismo nombre y dirección)
+  // Resumen del detalle concatenado
+  // Si los ítems siguen tal cual se leyeron de la plantilla, el servicio se escribe como venía
+  // ("8 sillas + 3 puff"); si se cambiaron, se arma con la cantidad de cada ítem ("8 sillas + 4 puff")
+  const detalleTexto = useMemo(() => {
+    const leidos = desdePlantilla?.items;
+    const igualQuePlantilla = Boolean(
+      borrador?.servicio && leidos && !desdePlantilla?.sinEncontrar.length &&
+      leidos.length === items.length &&
+      leidos.every((l, k) => items[k].subcategoria_id === l.subcategoria_id && Number(items[k].valor_editable) === Number(l.valor_editable))
+    );
+    return igualQuePlantilla ? borrador!.servicio!.trim() : items.map(it => {
+      const cant = Number(it.valor_editable) || 1;
+      if (it.tipo_medida && it.tipo_medida !== 'unidad' && cant > 1) {
+        return `${it.subcategoria_nombre} (${cant} ${it.tipo_medida})`;
+      }
+      return cantidadYNombre(cant, it.subcategoria_nombre);
+    }).join(' + ');
+  }, [items, desdePlantilla, borrador]);
+
+  // Ya agendado ese día con la misma dirección y los mismos ítems
   const duplicados = useMemo(
-    () => buscarDuplicados({ fecha, telefono, cliente_nombre: clienteNombre, direccion }, serviciosDelDia),
-    [fecha, telefono, clienteNombre, direccion, serviciosDelDia]
+    () => buscarDuplicados({ fecha, direccion, servicio_detalle: detalleTexto }, serviciosDelDia),
+    [fecha, direccion, detalleTexto, serviciosDelDia]
   );
   const [confirmarDuplicado, setConfirmarDuplicado] = useState<null | boolean>(null); // valor = compartirDirecto pendiente
 
@@ -358,23 +377,6 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
       const empresaActual = EMPRESAS_DEFAULT.find(e => e.id === empresaId);
       const canalActual = CANALES_DEFAULT.find(c => c.id === canalOrigenId);
       const esTaxi = movilidad.toUpperCase().includes('TAXI');
-
-      // Resumen del detalle concatenado
-      // Si los ítems siguen tal cual se leyeron de la plantilla, el servicio se escribe como venía
-      // ("8 sillas + 3 puff"); si se cambiaron, se arma con la cantidad de cada ítem ("8 sillas + 4 puff")
-      const leidos = desdePlantilla?.items;
-      const igualQuePlantilla = Boolean(
-        borrador?.servicio && leidos && !desdePlantilla?.sinEncontrar.length &&
-        leidos.length === items.length &&
-        leidos.every((l, k) => items[k].subcategoria_id === l.subcategoria_id && Number(items[k].valor_editable) === Number(l.valor_editable))
-      );
-      const detalleTexto = igualQuePlantilla ? borrador!.servicio!.trim() : items.map(it => {
-        const cant = Number(it.valor_editable) || 1;
-        if (it.tipo_medida && it.tipo_medida !== 'unidad' && cant > 1) {
-          return `${it.subcategoria_nombre} (${cant} ${it.tipo_medida})`;
-        }
-        return cantidadYNombre(cant, it.subcategoria_nombre);
-      }).join(' + ');
 
       const payload = {
         cliente_nombre: clienteNombre.trim(),
@@ -1141,12 +1143,12 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           <div className="w-full sm:max-w-md bg-[#181D22] border border-red-800 rounded-t-3xl sm:rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
             <h3 className="text-sm font-black text-red-300">⚠️ ¿Servicio duplicado?</h3>
             <p className="text-xs text-[#F0F4F8]">
-              {clienteNombre || 'Este cliente'} ya tiene {duplicados.length === 1 ? 'un servicio' : `${duplicados.length} servicios`} el {fecha.split('-').reverse().join('/')}:
+              Ya hay {duplicados.length === 1 ? 'un servicio' : `${duplicados.length} servicios`} el {fecha.split('-').reverse().join('/')} con la misma dirección y los mismos ítems:
             </p>
             <div className="space-y-1">
               {duplicados.map(d => (
                 <p key={d.id} className="text-[11px] text-[#8A9BB0] bg-[#111418] rounded-lg px-2.5 py-1.5 border border-[#252D38]">
-                  {d.horario}{d.hora_estimada ? ` · ${d.hora_estimada}` : ''} · {d.distrito} · {d.servicio_detalle || 'servicio'} · S/ {formatMontoSoles(Number(d.precio_final) || 0)}
+                  {d.cliente_nombre} · {d.horario}{d.hora_estimada ? ` · ${d.hora_estimada}` : ''} · {d.servicio_detalle || 'servicio'} · S/ {formatMontoSoles(Number(d.precio_final) || 0)}
                 </p>
               ))}
             </div>

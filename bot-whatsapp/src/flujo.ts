@@ -14,7 +14,7 @@ import type { ServicioNuevo } from './datos.ts';
 export interface Dependencias {
   leerCatalogo: () => Promise<CategoriaCatalogo[]>;
   agregarAlCatalogo: (nombre: string, precio: number, etiqueta: string) => Promise<SubcategoriaCatalogo>;
-  existeServicio: (fecha: string, telefono: string) => Promise<boolean>;
+  existeServicio: (fecha: string, direccion: string, detalle: string) => Promise<boolean>;
   guardarServicio: (s: ServicioNuevo) => Promise<string>;
 }
 
@@ -89,8 +89,8 @@ const armar = async (caso: Caso, d: Dependencias): Promise<{ resumen: ServicioNu
   if (!total) avisos.push('No hay precio: queda en S/ 0, corrígelo en la app.');
   if (!b.telefono) avisos.push('No trae teléfono.');
 
-  const duplicado = await d.existeServicio(b.fecha!, b.telefono);
-  if (duplicado) avisos.push('⚠️ Ese cliente YA tiene un servicio ese día. ¿Seguro que lo agendo otra vez?');
+  const duplicado = await d.existeServicio(b.fecha!, b.direccion || '', b.servicio!.trim());
+  if (duplicado) avisos.push('⚠️ YA hay un servicio ese día con la misma dirección y los mismos ítems. ¿Seguro que lo agendo otra vez?');
 
   const notas = [b.observaciones, b.linkMaps && b.referencia ? `Ref: ${b.referencia}` : '', 'Agendado por el bot de WhatsApp'].filter(Boolean).join(' · ');
   const comentarios = ['[VAN:Sin movilidad]', b.telefonoSecundario ? `[TEL2:${b.telefonoSecundario}]` : '', notas].filter(Boolean).join(' ');
