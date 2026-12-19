@@ -9,7 +9,9 @@ import { ordenTurno, formatMontoSoles, getTodayKey } from '../../utils/businessR
 
 // =========================================================================
 // MODO TABLERO: un tablero por operario con su ruta del día.
-// Mantén pulsado un servicio y arrástralo al tablero de otro operario para reasignarlo.
+// Mantén pulsado un servicio y arrástralo: a otro tablero para reasignarlo, o dentro del
+// mismo tablero para cambiar su orden. El orden es solo visual (no cambia nada del servicio)
+// y se guarda en este celular.
 // =========================================================================
 
 interface Props {
@@ -24,7 +26,30 @@ interface Props {
 }
 
 const SIN_ASIGNAR = '__sin__';
-const UMBRAL_ARRASTRE = 6; // px: al mover el dedo más que esto sobre un servicio, empieza a arrastrarse
+const ESPERA_ARRASTRE = 350; // ms manteniendo pulsado para levantar un servicio
+const TOLERANCIA = 10; // px: si el dedo se mueve más antes de eso, es para desplazar la pantalla
+
+// Orden visual de cada tablero, por día (solo en este celular)
+type OrdenDia = Record<string, string[]>;
+const claveOrden = (fecha: string) => `sumaq_orden_tablero_${fecha}`;
+const leerOrden = (fecha: string): OrdenDia => {
+  try { return JSON.parse(localStorage.getItem(claveOrden(fecha)) || '{}') || {}; } catch { return {}; }
+};
+const guardarOrden = (fecha: string, o: OrdenDia) => {
+  try { localStorage.setItem(claveOrden(fecha), JSON.stringify(o)); } catch { /* sin espacio: no pasa nada */ }
+};
+
+/**
+ * Aplica el orden elegido a mano sobre el orden por hora: los servicios que ya se ordenaron
+ * ocupan sus lugares en el orden elegido; los nuevos quedan en su lugar por hora.
+ */
+const aplicarOrdenManual = (lista: ServicioAgenda[], ids?: string[]): ServicioAgenda[] => {
+  if (!ids?.length) return lista;
+  const pos = new Map(ids.map((id, k) => [id, k]));
+  const elegidos = lista.filter(s => pos.has(s.id)).sort((a, z) => pos.get(a.id)! - pos.get(z.id)!);
+  let k = 0;
+  return lista.map(s => (pos.has(s.id) ? elegidos[k++] : s));
+};
 
 const nombreOp = (o: Operario) => o.nombres || o.nombre_completo || 'Operario';
 
@@ -65,6 +90,7 @@ interface Arrastre {
   x: number;
   y: number;
   sobre: string | null; // tablero bajo el dedo
+  indice: number; // lugar donde quedaría dentro de ese tablero
 }
 
 export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios, onCambiarDia, onVer, taxis = {}, onClose }) => {
@@ -74,13 +100,14 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   const [arrastre, setArrastre] = useState<Arrastre | null>(null);
   const [aviso, setAviso] = useState('');
   const arrastreRef = useRef<Arrastre | null>(null);
-  // Servicio tocado: si el dedo se mueve, se arrastra al instante (sin mantener pulsado)
-  const tocado = useRef<{ x: number; y: number; s: ServicioAgenda } | null>(null);
+  // Servicio tocado: si se mantiene pulsado (sin mover) se levanta para arrastrarlo
+  const tocado = useRef<{ x: number; y: number; s: ServicioAgenda; timer: number } | null>(null);
+  const [orden, setOrden] = useState<OrdenDia>(() => leerOrden(fecha));
   const contenedor = useRef<HTMLDivElement>(null);
   const autoScroll = useRef<number>(0);
   const ultimoSoltar = useRef<number>(0);
 
-  useEffect(() => { setReasignados({}); setEstados({}); }, [fecha]);
+  useEffect(() => { setReasignados({}); setEstados({}); setOrden(leerOrden(fecha)); }, [fecha]);
 
   // Servicios del día con los cambios hechos aquí (operario y estado) ya aplicados
   const activos = useMemo(
@@ -110,11 +137,14 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
       const clave = op && operarios.some(o => o.id === op) ? op : SIN_ASIGNAR;
       mapa.set(clave, [...(mapa.get(clave) || []), s]);
     }
-    for (const lista of mapa.values()) {
+    for (const [clave, lista] of mapa) {
       lista.sort((a, z) => ordenTurno(a.horario) - ordenTurno(z.horario) || minutosDeHora(a.hora_estimada) - minutosDeHora(z.hora_estimada));
+      mapa.set(clave, aplicarOrdenManual(lista, orden[clave]));
     }
     return mapa;
-  }, [activos, operarios, reasignados]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activos, operarios, reasignados, orden]); // eslint-disable-line react-hooks/exhaustive-deps
+  const porTableroRef = useRef(porTablero);
+  porTableroRef.current = porTablero;
 
   // Orden de los tableros: los que tienen ruta van primero, pero el orden se fija al abrir el día
   // (y al cambiar de día). Así los tableros no saltan de lugar al mover servicios entre ellos.
@@ -147,10 +177,24 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   const tableroEn = (x: number, y: number): string | null =>
     (document.elementFromPoint(x, y)?.closest('[data-tablero]') as HTMLElement | null)?.dataset.tablero || null;
 
+  // Lugar dentro del tablero según la altura del dedo (antes de la primera tarjeta cuyo centro queda abajo)
+  const indiceEn = (clave: string | null, x: number, y: number, arrastrado: string): number => {
+    if (!clave) return 0;
+    const caja = document.querySelector(`[data-tablero="${clave}"]`);
+    const tarjetas = [...(caja?.querySelectorAll<HTMLElement>('[data-sid]') || [])].filter(t => t.dataset.sid !== arrastrado);
+    const enFila = clave === SIN_ASIGNAR;
+    const k = tarjetas.findIndex(t => {
+      const r = t.getBoundingClientRect();
+      return enFila ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
+    });
+    return k === -1 ? tarjetas.length : k;
+  };
+
   const mover = (x: number, y: number) => {
     const a = arrastreRef.current;
     if (!a) return;
-    const nuevo = { ...a, x, y, sobre: tableroEn(x, y) };
+    const sobre = tableroEn(x, y);
+    const nuevo = { ...a, x, y, sobre, indice: indiceEn(sobre, x, y, a.servicio.id) };
     arrastreRef.current = nuevo;
     setArrastre(nuevo);
     // Desplazar la vista si el dedo llega al borde de arriba o de abajo
@@ -168,8 +212,16 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     autoScroll.current = 0;
     ultimoSoltar.current = Date.now();
     if (!a || !a.sobre) return;
+    // Orden visual del tablero donde se soltó (solo en este celular, no cambia el servicio)
+    const idsDestino = (porTableroRef.current.get(a.sobre) || []).map(x => x.id).filter(id => id !== a.servicio.id);
+    idsDestino.splice(Math.min(a.indice, idsDestino.length), 0, a.servicio.id);
+    setOrden(o => {
+      const n = { ...o, [a.sobre!]: idsDestino };
+      guardarOrden(fecha, n);
+      return n;
+    });
     const destino = a.sobre === SIN_ASIGNAR ? '' : a.sobre;
-    if (destino === (operarioDe(a.servicio) || '')) return;
+    if (destino === (operarioDe(a.servicio) || '')) return; // mismo tablero: solo cambió el orden
     const op = operarios.find(o => o.id === destino);
     setReasignados(r => ({ ...r, [a.servicio.id]: destino }));
     setAviso(op ? `${a.servicio.cliente_nombre} → ${nombreOp(op)}` : `${a.servicio.cliente_nombre} quedó sin asignar`);
@@ -181,29 +233,31 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     }
   };
 
-  // Agarrar y arrastrar: al mover el dedo (o el ratón) sobre un servicio, empieza a arrastrarse.
-  // Las tarjetas no desplazan la pantalla (touch-action: none); para bajar se usa el resto del tablero.
+  // Mantener pulsado y arrastrar: si el dedo se queda quieto un momento sobre un servicio, se levanta.
+  // Si se mueve antes, es para desplazar la pantalla (las tarjetas dejan desplazar).
   useEffect(() => {
+    const soltarToque = () => {
+      if (tocado.current) window.clearTimeout(tocado.current.timer);
+      tocado.current = null;
+    };
     const alMover = (e: PointerEvent) => {
       const t = tocado.current;
-      if (!arrastreRef.current && t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > UMBRAL_ARRASTRE) {
-        navigator.vibrate?.(20);
-        const a = { servicio: t.s, x: e.clientX, y: e.clientY, sobre: tableroEn(e.clientX, e.clientY) };
-        arrastreRef.current = a;
-        setArrastre(a);
-        tocado.current = null;
-        return;
-      }
+      if (!arrastreRef.current && t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > TOLERANCIA) soltarToque();
       if (arrastreRef.current) {
         e.preventDefault();
         mover(e.clientX, e.clientY);
       }
     };
+    // Mientras se arrastra, el dedo no desplaza la pantalla
+    const alTocarMover = (e: TouchEvent) => {
+      if (arrastreRef.current && e.cancelable) e.preventDefault();
+    };
     const alSoltar = () => {
-      tocado.current = null;
+      soltarToque();
       if (arrastreRef.current) soltar();
     };
     document.addEventListener('pointermove', alMover, { passive: false });
+    document.addEventListener('touchmove', alTocarMover, { passive: false });
     document.addEventListener('pointerup', alSoltar);
     document.addEventListener('pointercancel', alSoltar);
     const intervalo = window.setInterval(() => {
@@ -211,6 +265,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     }, 16);
     return () => {
       document.removeEventListener('pointermove', alMover);
+      document.removeEventListener('touchmove', alTocarMover);
       document.removeEventListener('pointerup', alSoltar);
       document.removeEventListener('pointercancel', alSoltar);
       window.clearInterval(intervalo);
@@ -231,11 +286,23 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           if (e.pointerType === 'mouse' && e.button !== 0) return;
           // Que el dedo siga mandando eventos aunque salga de la tarjeta
           (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-          tocado.current = { x: e.clientX, y: e.clientY, s };
+          if (tocado.current) window.clearTimeout(tocado.current.timer);
+          const x = e.clientX, y = e.clientY;
+          const timer = window.setTimeout(() => {
+            if (tocado.current?.s.id !== s.id) return;
+            navigator.vibrate?.(25);
+            const sobre = tableroEn(x, y);
+            const a = { servicio: s, x, y, sobre, indice: indiceEn(sobre, x, y, s.id) };
+            arrastreRef.current = a;
+            setArrastre(a);
+            tocado.current = null;
+          }, ESPERA_ARRASTRE);
+          tocado.current = { x, y, s, timer };
         }}
         onClick={() => !arrastreRef.current && Date.now() - ultimoSoltar.current > 400 && onVer(s)}
         onContextMenu={e => e.preventDefault()}
-        style={{ borderLeftWidth: 3, borderLeftColor: choque ? '#ef4444' : info.color, touchAction: 'none' }}
+        data-sid={s.id}
+        style={{ borderLeftWidth: 3, borderLeftColor: choque ? '#ef4444' : info.color, touchAction: arrastre ? 'none' : 'pan-x pan-y' }}
         className={`w-full text-left px-2 py-1 rounded-lg border text-[11px] leading-tight select-none [-webkit-touch-callout:none] transition ${
           levantada ? 'opacity-30 border-dashed border-[#00CED1]' : choque ? 'bg-red-950/30 border-red-900' : 'bg-[#111418] border-[#252D38] active:bg-[#1E2530]'
         } ${s.estado === 'COMPLETADO' ? 'opacity-60' : ''}`}
@@ -273,7 +340,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   };
 
   const tablero = (clave: string, titulo: string, lista: ServicioAgenda[], color?: string, numero?: number, enFila = false) => {
-    const resaltado = arrastre?.sobre === clave && operarioDe(arrastre.servicio) !== (clave === SIN_ASIGNAR ? '' : clave);
+    const resaltado = arrastre?.sobre === clave;
     const total = lista.reduce((a, s) => a + (Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0), 0);
     return (
       <div
@@ -292,7 +359,19 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           <span className="text-[10px] font-bold text-[#8A9BB0]">{lista.length}</span>
         </div>
         <div className={enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}>
-          {lista.length ? lista.map(tarjeta) : (
+          {lista.length ? lista.map((s, k) => {
+            // Raya donde quedaría el servicio al soltarlo
+            const sinEl = arrastre && arrastre.sobre === clave ? lista.filter(x => x.id !== arrastre.servicio.id) : null;
+            const antes = sinEl && sinEl[arrastre!.indice]?.id === s.id && s.id !== arrastre!.servicio.id;
+            const alFinal = sinEl && arrastre!.indice >= sinEl.length && k === lista.length - 1;
+            return (
+              <React.Fragment key={s.id}>
+                {antes && <i className={`block shrink-0 rounded-full bg-[#00CED1] ${enFila ? 'w-1' : 'h-1 my-0.5'}`} />}
+                {tarjeta(s, k)}
+                {alFinal && <i className={`block shrink-0 rounded-full bg-[#00CED1] ${enFila ? 'w-1' : 'h-1 my-0.5'}`} />}
+              </React.Fragment>
+            );
+          }) : (
             <p className={`text-[10px] text-[#4A5A70] text-center ${enFila ? 'py-1.5 w-full' : 'py-3'}`}>{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
           )}
         </div>
@@ -321,7 +400,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         <div className="flex-1 text-center">
           <p className="text-xs font-black text-[#F0F4F8] capitalize">{fecha === getTodayKey() ? `Hoy · ${fechaBonita}` : fechaBonita}</p>
           <p className="text-[10px] text-[#8A9BB0] flex items-center justify-center gap-1">
-            <Move className="w-3 h-3" /> Arrastra para reasignar · Punto: estado
+            <Move className="w-3 h-3" /> Mantén y arrastra: reasignar u ordenar · Punto: estado
           </p>
         </div>
         <button onClick={() => onCambiarDia(1)} className="w-8 h-8 rounded-lg bg-[#181D22] border border-[#2E3847] flex items-center justify-center text-[#F0F4F8] cursor-pointer" aria-label="Día siguiente">
