@@ -161,3 +161,10 @@ export const operariosSinIda = (servicios: ServicioAgenda[], paradasDe: ParadasD
   [...primeroPorOperario(servicios).entries()]
     .filter(([, s]) => !paradasDe(s.id).ida)
     .map(([operarioId, servicio]) => ({ operarioId, servicio }));
+
+/** Cómo se muestra una etiqueta de parada: "🚕 IDA TAXI 2" → "🚖 IDA GRUPO 2"; "🚕 IDA SOLO" → "🚶🏻 IDA SOLO" */
+export const nombreVisibleEtiqueta = (nombre: string): string => {
+  const p = leerEtiquetaParada(nombre);
+  if (!p) return nombre;
+  return `${p.grupo === SOLO ? '🚶🏻' : '🚖'} ${p.tipo} ${p.grupo === SOLO ? 'SOLO' : p.grupo.replace('TAXI', 'GRUPO')}`;
+};

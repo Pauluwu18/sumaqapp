@@ -112,8 +112,9 @@ export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisp
             </div>
             <div className="relative">
               <select value={movilidadActual} onChange={e => cambiarMovilidad(e.target.value)} className={`${campo} !border-amber-600/70 !text-amber-300 uppercase`} aria-label="Movilidad">
-                <optgroup label="Taxis (1 al 5)">
-                  {[1, 2, 3, 4, 5].map(n => (<option key={n} value={`TAXI ${n}`}>TAXI {n}</option>))}
+                <optgroup label="Taxi (grupo o solo)">
+                  <option value="SOLO">🚶🏻 SOLO</option>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (<option key={n} value={`TAXI ${n}`}>🚖 GRUPO {n}</option>))}
                 </optgroup>
                 <optgroup label="Vans de la flota">
                   {vehiculosDisponibles.map(v => (<option key={v.id} value={v.nombre}>{v.nombre}</option>))}

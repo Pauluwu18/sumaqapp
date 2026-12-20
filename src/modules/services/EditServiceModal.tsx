@@ -371,12 +371,9 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
               className="w-full px-3 py-2 text-xs font-black bg-[#111418] border border-[#2E3847] rounded-xl text-[#F0F4F8] focus:border-[#00CED1] focus:outline-none cursor-pointer"
             >
               <option value="">-- Sin movilidad asignada --</option>
-              <optgroup label="Taxis (1 al 5)">
-                <option value="TAXI 1">TAXI 1</option>
-                <option value="TAXI 2">TAXI 2</option>
-                <option value="TAXI 3">TAXI 3</option>
-                <option value="TAXI 4">TAXI 4</option>
-                <option value="TAXI 5">TAXI 5</option>
+              <optgroup label="Taxi (grupo o solo)">
+                <option value="SOLO">🚶🏻 SOLO</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (<option key={n} value={`TAXI ${n}`}>🚖 GRUPO {n}</option>))}
               </optgroup>
               <optgroup label="Vans de la flota (Choferes)">
                 {vans.map(v => (

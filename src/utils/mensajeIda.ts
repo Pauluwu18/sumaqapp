@@ -100,21 +100,25 @@ const fechaCorta = (fecha: string) => {
   return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`;
 };
 
+/** Bloque de un taxi como se manda al grupo: *TAXI 2P*🚕 (varios) o *TAXI 1P*🚖 (uno solo) */
+const bloqueTaxi = (personas: number, lineas: string[]) =>
+  [`*TAXI ${personas}P*${personas > 1 ? '🚕' : '🚖'}`, ...lineas.map((l, i) => `${i + 1}. ${l}`)].join('\n');
+
 export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], operarios: Operario[], paradasDe?: ParadasDe): string => {
   const todos = armarTaxisIda(servicios, operarios, paradasDe);
-  const taxis = todos.filter(t => t.taxi !== SOLO);
-  const solos = todos.find(t => t.taxi === SOLO);
-  const cabecera = `❌IDA❌${fechaCorta(fecha)} 📆`;
-  const bloques = taxis.map(t =>
-    [
-      `TAXI ${t.personas}P🚕`,
-      ...t.paradas.map((p, i) => `${i + 1}. ${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`)
-    ].join('\n')
-  );
-  // Cada uno que va solo es una parada aparte
-  if (solos) for (const p of solos.paradas) bloques.push(['VA SOLO 🚶', `1. ${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`].join('\n'));
+  const linea = (p: ParadaIda) => `${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`;
+  // Grupos de taxi y, aparte, cada uno que va solo (es su propio taxi de 1P)
+  const bloques: { personas: number; texto: string }[] = [];
+  for (const t of todos) {
+    if (t.taxi === SOLO) {
+      for (const p of t.paradas) bloques.push({ personas: Math.max(1, p.operarios.length), texto: bloqueTaxi(Math.max(1, p.operarios.length), [linea(p)]) });
+    } else {
+      bloques.push({ personas: t.personas, texto: bloqueTaxi(t.personas, t.paradas.map(linea)) });
+    }
+  }
   if (!bloques.length) return '';
-  return `${cabecera}\n\n${bloques.join('\n\n')}`;
+  bloques.sort((a, b) => b.personas - a.personas);
+  return `*❌IDA❌${fechaCorta(fecha)}📆*\n\n${bloques.map(b => b.texto).join('\n\n')}`;
 };
 
 // =========================================================================
@@ -144,15 +148,16 @@ export const armarMensajeVuelta = (fecha: string, servicios: ServicioAgenda[], o
   if (!grupos.size) return '';
   const linea = ({ s, quienes }: { s: ServicioAgenda; quienes: string[] }) =>
     `${nombreDistrito(s.distrito)}(${formatearPrecioLimpio((Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0)).replace('S/', '')}) / ${quienes.map(nombreDe).filter(Boolean).join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`;
-  const bloques = [...grupos.entries()]
-    .filter(([g]) => g !== SOLO)
-    .sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true }))
-    .map(([, lista]) => {
+  const bloques: { personas: number; texto: string }[] = [];
+  for (const [g, lista] of grupos) {
+    if (g === SOLO) {
+      // Cada uno que vuelve solo es su propio taxi de 1P
+      for (const x of lista) bloques.push({ personas: x.quienes.length, texto: bloqueTaxi(x.quienes.length, [linea(x)]) });
+    } else {
       const personas = new Set(lista.flatMap(x => x.quienes)).size;
-      return [`TAXI ${personas}P🚕`, ...lista.map((x, i) => `${i + 1}. ${linea(x)}`)].join('\n');
-    });
-  const solos = grupos.get(SOLO);
-  // Cada uno que vuelve solo es una parada aparte
-  for (const x of solos || []) bloques.push(['VUELVE SOLO 🚶', `1. ${linea(x)}`].join('\n'));
-  return `🏠VUELTA🏠${fechaCorta(fecha)} 📆\n\n${bloques.join('\n\n')}`;
+      bloques.push({ personas, texto: bloqueTaxi(personas, lista.map(linea)) });
+    }
+  }
+  bloques.sort((a, b) => b.personas - a.personas);
+  return `*🏠VUELTA🏠${fechaCorta(fecha)}📆*\n\n${bloques.map(b => b.texto).join('\n\n')}`;
 };

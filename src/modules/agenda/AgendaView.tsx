@@ -549,7 +549,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               .sort((a, b) => (a.p ? (a.p.tipo === 'IDA' ? 0 : 1) : 2) - (b.p ? (b.p.tipo === 'IDA' ? 0 : 1) : 2) || a.e.nombre.localeCompare(b.e.nombre, 'es', { numeric: true }))
               .map(({ e, p }) => ({
                 id: e.id,
-                nombre: p ? `${p.tipo === 'IDA' ? '🚕 Ida' : '🏠 Vuelta'} · ${p.grupo === SOLO ? 'solos' : p.grupo.replace('TAXI', 'Taxi')}` : e.nombre,
+                nombre: p ? `${p.grupo === SOLO ? '🚶🏻' : '🚖'} ${p.tipo === 'IDA' ? 'Ida' : 'Vuelta'} · ${p.grupo === SOLO ? 'solos' : p.grupo.replace('TAXI', 'Grupo')}` : e.nombre,
                 color: e.color,
                 n: servicios.filter(s => s.estado !== 'CANCELADO' && (asignaciones[s.id] || []).includes(e.id)).length
               }))
@@ -604,7 +604,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           <div className="mt-2 mb-1 p-3 rounded-xl border flex items-start gap-2" style={{ borderColor: etiquetaParada.etiqueta.color + '80', background: etiquetaParada.etiqueta.color + '14' }}>
             <div className="flex-1 min-w-0">
               <p className="text-xs font-black text-[#F0F4F8]">
-                {etiquetaParada.tipo === 'IDA' ? '🚕 Ida' : '🏠 Vuelta'} · {etiquetaParada.grupo === SOLO ? (etiquetaParada.tipo === 'IDA' ? 'van solos' : 'vuelven solos') : `${etiquetaParada.grupo.replace('TAXI', 'Taxi')} (${genteDelGrupo.length}P)`}
+                {etiquetaParada.grupo === SOLO ? '🚶🏻' : '🚖'} {etiquetaParada.tipo === 'IDA' ? 'Ida' : 'Vuelta'} · {etiquetaParada.grupo === SOLO ? 'solos (cada uno en su taxi)' : `${etiquetaParada.grupo.replace('TAXI', 'Grupo')} (${genteDelGrupo.length}P)`}
               </p>
               <p className="text-[11px] text-[#8A9BB0]">
                 {etiquetaParada.tipo === 'IDA' ? 'Primer servicio' : 'Último servicio'} de cada uno, todo el día{genteDelGrupo.length ? ` · ${genteDelGrupo.map(o => o.nombres || o.nombre_completo).join(', ')}` : ''}

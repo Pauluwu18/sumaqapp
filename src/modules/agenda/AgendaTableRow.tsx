@@ -11,7 +11,8 @@ import {
 } from '../../integrations/supabase-main/services';
 import { ESTADO_INFO, siguienteEstado, aplicarEstado, type AlertaServicio } from '../../utils/estadoAgenda';
 import { formatMontoSoles } from '../../utils/businessRules';
-import type { Etiqueta } from '../../integrations/supabase-main/etiquetas';
+import { ponerParadaServicio, type Etiqueta } from '../../integrations/supabase-main/etiquetas';
+import { leerEtiquetaParada, nombreVisibleEtiqueta, quienesVanA, SOLO } from '../../utils/paradas';
 
 interface AgendaTableRowProps {
   servicio: ServicioAgenda;
@@ -71,7 +72,13 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   );
 
   const operarioActualId = servicio.operario_ids?.[0] || servicio.operario_id || '';
-  const movilidadActual = servicio.van_nombre || (servicio.es_taxi ? 'TAXI 1' : 'Sin movilidad');
+  // Taxi de ida: si este es el primer servicio del día de su operario, manda su grupo (🚖 Grupo n / 🚶🏻 Solo)
+  const idaActual = etiquetas.map(e => leerEtiquetaParada(e.nombre)).find(p => p?.tipo === 'IDA')?.grupo;
+  const esPrimero = quienesVanA(servicio, serviciosDelDia).length > 0;
+  const movilidadActual = idaActual || servicio.van_nombre || (servicio.es_taxi ? 'TAXI 1' : 'Sin movilidad');
+  /** "TAXI 2" → "🚖 GRUPO 2"; "SOLO" → "🚶🏻 SOLO" */
+  const etiquetaMovilidad = (v: string) =>
+    /^SOLO$/i.test(v) ? '🚶🏻 SOLO' : /^TAXI\s*\d+$/i.test(v) ? `🚖 GRUPO ${v.replace(/\D/g, '')}` : v;
 
   const handleOperarioChange = async (newId: string) => {
     const op = operariosDisponibles.find(o => o.id === newId);
@@ -80,6 +87,11 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
 
   const handleMovilidadChange = async (newMov: string) => {
     await updateServicioMovilidad(servicio.id, newMov);
+    // En el primer servicio del día también queda como su grupo de ida (para la pantalla Taxis y el mensaje)
+    if (esPrimero || idaActual) {
+      const esGrupo = newMov === SOLO || /^TAXI\s*\d+$/i.test(newMov);
+      await ponerParadaServicio(servicio.id, 'IDA', esGrupo ? newMov.toUpperCase() : null);
+    }
   };
 
   const handleGuardarExtra = async (e: React.FormEvent) => {
@@ -206,7 +218,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               {botonEstado(true)}
               <span className="font-extrabold text-[#F0F4F8] text-[12.5px] uppercase tracking-tight truncate">{servicio.cliente_nombre}</span>
               {etiquetas.slice(0, 3).map(et => (
-                <i key={et.id} title={et.nombre} className="w-2 h-2 rounded-full shrink-0" style={{ background: et.color }} />
+                <i key={et.id} title={nombreVisibleEtiqueta(et.nombre)} className="w-2 h-2 rounded-full shrink-0" style={{ background: et.color }} />
               ))}
             </span>
             <span className="flex items-baseline gap-2 shrink-0">
@@ -221,7 +233,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
                 {(() => { const o = (servicio.operarios && servicio.operarios[0]) || operariosDisponibles.find(x => x.id === operarioActualId); return o ? (o.nombres || o.nombre_completo || '').split(' ')[0] : 'Sin asignar'; })()}
               </span>
               <span className="text-[#4A5A70]">·</span>
-              <span className="font-bold uppercase text-amber-300/90">{movilidadActual}</span>
+              <span className="font-bold uppercase text-amber-300/90">{etiquetaMovilidad(movilidadActual)}</span>
               {taxi > 0 && <span className="font-black text-amber-400" title="Taxi registrado en Caja">🚕{formatMontoSoles(taxi).replace(/\.00$/, '')}</span>}
             </span>
           </div>
@@ -282,7 +294,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
                 {etiquetas.map(et => (
                   <span key={et.id} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-bold text-[#F0F4F8] max-w-[200px]" style={{ borderColor: `${et.color}88`, background: `${et.color}22` }}>
                     <i className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: et.color }} />
-                    <span className="truncate">{et.nombre}</span>
+                    <span className="truncate">{nombreVisibleEtiqueta(et.nombre)}</span>
                   </span>
                 ))}
               </div>
@@ -371,12 +383,11 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               onChange={(e) => handleMovilidadChange(e.target.value)}
               className="h-10 sm:h-8 pl-2.5 pr-6 text-xs font-black uppercase rounded-xl border border-amber-600/80 bg-amber-950/40 text-amber-300 hover:bg-amber-900/40 focus:outline-none appearance-none cursor-pointer"
             >
-              <optgroup label="Taxis (1 al 5)" className="bg-[#181D22] text-[#8A9BB0]">
-                <option value="TAXI 1" className="bg-[#181D22] text-[#F0F4F8]">TAXI 1</option>
-                <option value="TAXI 2" className="bg-[#181D22] text-[#F0F4F8]">TAXI 2</option>
-                <option value="TAXI 3" className="bg-[#181D22] text-[#F0F4F8]">TAXI 3</option>
-                <option value="TAXI 4" className="bg-[#181D22] text-[#F0F4F8]">TAXI 4</option>
-                <option value="TAXI 5" className="bg-[#181D22] text-[#F0F4F8]">TAXI 5</option>
+              <optgroup label="Taxi (grupo o solo)" className="bg-[#181D22] text-[#8A9BB0]">
+                <option value="SOLO" className="bg-[#181D22] text-[#F0F4F8]">🚶🏻 SOLO</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
+                  <option key={n} value={`TAXI ${n}`} className="bg-[#181D22] text-[#F0F4F8]">🚖 GRUPO {n}</option>
+                ))}
               </optgroup>
               <optgroup label="Vans de la flota" className="bg-[#181D22] text-[#8A9BB0]">
                 {vehiculosDisponibles.map(v => (
@@ -386,6 +397,9 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
                 ))}
               </optgroup>
               <option value="Sin movilidad" className="bg-[#181D22] text-[#8A9BB0]">Sin movilidad</option>
+              {!['SOLO', 'Sin movilidad', ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => `TAXI ${n}`), ...vehiculosDisponibles.map(v => v.nombre)].includes(movilidadActual) && (
+                <option value={movilidadActual} className="bg-[#181D22] text-[#F0F4F8]">{etiquetaMovilidad(movilidadActual)}</option>
+              )}
             </select>
             <ChevronDown className="w-3.5 h-3.5 text-amber-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>

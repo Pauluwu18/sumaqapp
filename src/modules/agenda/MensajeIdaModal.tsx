@@ -235,11 +235,11 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
             <div className="space-y-3">
               {[
                 ...[...ocupacion.keys()].sort((a, b) => numTaxi(a) - numTaxi(b)).map(tx => ({
-                  clave: tx, titulo: `🚕 ${tx.replace('TAXI', 'Taxi')} · ${ocupacion.get(tx)}/${MAX_POR_TAXI} personas`, lista: tarjetas.filter(t => grupoDe(t.servicio.id) === tx), color: colorTipo
+                  clave: tx, titulo: `🚖 ${tx.replace('TAXI', 'Grupo')} · ${ocupacion.get(tx)}/${MAX_POR_TAXI} personas`, lista: tarjetas.filter(t => grupoDe(t.servicio.id) === tx), color: colorTipo
                 })),
                 // Cada uno que va solo es su propia parada (no se juntan)
                 ...tarjetas.filter(t => grupoDe(t.servicio.id) === SOLO).map(t => ({
-                  clave: `${SOLO}-${t.servicio.id}`, titulo: `🚶 ${tipo === 'IDA' ? 'Va solo' : 'Vuelve solo'} · ${t.operarios.map(nombre).join(' y ')}`, lista: [t], color: 'text-[#8A9BB0]'
+                  clave: `${SOLO}-${t.servicio.id}`, titulo: `🚶🏻 Solo (taxi de 1) · ${t.operarios.map(nombre).join(' y ')}`, lista: [t], color: 'text-[#8A9BB0]'
                 })),
                 { clave: '', titulo: `Sin taxi todavía (${sinElegir.length})`, lista: sinElegir, color: 'text-amber-300' }
               ].filter(g => g.lista.length).map(g => (
@@ -259,7 +259,7 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
                         onClick={() => elegir(t, SOLO)}
                         className={`px-3 py-2 rounded-lg border text-xs font-black cursor-pointer ${elegido === SOLO ? 'bg-[#00CED1] border-[#00CED1] text-slate-950' : 'bg-[#181D22] border-[#2E3847] text-[#C9D4E0]'}`}
                       >
-                        🚶 Solo
+                        🚶🏻 Solo
                       </button>
                       {taxis.map(tx => {
                         const activo = elegido === tx;
@@ -283,7 +283,7 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
                             }`}
                           >
                             {activo && <Check className="w-3.5 h-3.5" />}
-                            🚕 {nuevo ? `+ ${tx.replace('TAXI', 'Taxi')}` : tx.replace('TAXI', 'Taxi')}
+                            🚖 {nuevo ? `+ ${tx.replace('TAXI', 'Grupo')}` : tx.replace('TAXI', 'Grupo')}
                             {!nuevo && <span className="text-[10px] opacity-70">{gente + (activo ? t.personas : 0)}/{MAX_POR_TAXI}</span>}
                             {lleno && <span className="text-[10px]">lleno</span>}
                           </button>
