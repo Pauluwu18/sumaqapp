@@ -1,6 +1,7 @@
 import React, { StrictMode, Component, ReactNode, ErrorInfo } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import { AvisoActualizacion } from './components/AvisoActualizacion';
 import App from './App';
 
 interface ErrorBoundaryProps {
@@ -93,6 +94,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <App />
+      <AvisoActualizacion />
     </ErrorBoundary>
   </StrictMode>
 );

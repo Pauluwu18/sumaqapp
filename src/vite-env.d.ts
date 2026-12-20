@@ -21,3 +21,6 @@ declare module 'canvas-confetti' {
   export default function confetti(options?: ConfettiOptions): Promise<null> | null;
 }
 
+
+/** Identificador de la publicación (vite.config.js) */
+declare const __BUILD_ID__: string;
