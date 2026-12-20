@@ -13,7 +13,7 @@ import { ubicacionDeServicio } from '../../utils/sugerenciaOperarios';
 
 // =========================================================================
 // TAXIS DEL DÍA (ida y vuelta) en una sola pantalla:
-//   1) Cada operario en una tarjeta: tocar "Solo", "Taxi 1", "Taxi 2"… (máx. 3 por taxi)
+//   1) Cada operario en una tarjeta: tocar "Solo", "Taxi 1", "Taxi 2"… (máx. 5 por grupo)
 //   2) "Armar automático" junta a los que quedan cerca (sin pasar de 3 por taxi)
 //   3) El mensaje para el grupo se arma solo: Copiar o Enviar por WhatsApp
 // Se guarda con las mismas etiquetas de siempre (🚕 IDA TAXI 1, 🏠 VUELTA SOLO…).
@@ -119,7 +119,7 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
 
   const elegir = (t: Tarjeta, grupo: string) => guardar([{ id: t.servicio.id, grupo: grupoDe(t.servicio.id) === grupo ? null : grupo }]);
 
-  /** Junta en taxis (de máx. 3) a los que aún no tienen taxi, empezando por los que quedan más cerca. */
+  /** Junta en taxis (de máx. 5) a los que aún no tienen taxi, empezando por los que quedan más cerca. */
   const armarAutomatico = () => {
     const pendientes = sinElegir
       .map(t => ({ t, pos: ubicacionDeServicio(t.servicio) }))
@@ -214,7 +214,7 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
             {/* Paso 1 */}
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] text-[#8A9BB0]">
-                <b className="text-[#F0F4F8]">1.</b> Toca cómo {tipo === 'IDA' ? 'va' : 'vuelve'} cada uno · máx. {MAX_POR_TAXI} por taxi
+                <b className="text-[#F0F4F8]">1.</b> Toca cómo {tipo === 'IDA' ? 'va' : 'vuelve'} cada uno · máx. {MAX_POR_TAXI} por grupo
                 {sinElegir.length > 0 && <b className="text-amber-300"> · faltan {sinElegir.length}</b>}
               </p>
               <div className="flex gap-1 shrink-0">

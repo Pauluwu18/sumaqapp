@@ -7,7 +7,7 @@ import { ordenTurno } from './businessRules';
 // IDA    → se pone en el PRIMER servicio del día de cada operario: "🚕 IDA TAXI 1", "🚕 IDA TAXI 2"…
 // VUELTA → se pone en el ÚLTIMO servicio del día de cada operario:
 //          "🏠 VUELTA SOLO" (regresa por su cuenta) o "🏠 VUELTA TAXI 1"…
-// Máximo 3 personas por taxi, tanto de ida como de vuelta.
+// Máximo 5 personas por grupo (taxi), tanto de ida como de vuelta.
 //
 // Son etiquetas normales (mismas tablas que las demás), así se ven en la agenda,
 // se filtran con los chips y se sincronizan en tiempo real entre equipos.
@@ -15,9 +15,9 @@ import { ordenTurno } from './businessRules';
 
 export type TipoParada = 'IDA' | 'VUELTA';
 
-export const MAX_IDA = 3; // máximo 3 personas por taxi de ida
-export const MAX_VUELTA = 3; // de regreso: solo o con máximo 3 personas por taxi
-export const MAX_POR_TAXI = 3;
+export const MAX_IDA = 5; // máximo 5 personas por grupo (taxi) de ida
+export const MAX_VUELTA = 5; // de regreso: solo o con máximo 5 personas por grupo
+export const MAX_POR_TAXI = 5;
 
 export const COLOR_IDA = '#FFB62E';
 export const COLOR_VUELTA = '#B197FC';

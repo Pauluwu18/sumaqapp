@@ -5,7 +5,7 @@ import { formatearPrecioLimpio } from './whatsapp';
 import { SOLO, compararEnElDia, quienesVanA, quienesVuelvenDesde, type ParadasDe } from './paradas';
 
 // =========================================================================
-// MENSAJE DE "IDA": con quién va cada operario en el taxi a su primer servicio del día (máx. 3 por taxi).
+// MENSAJE DE "IDA": con quién va cada operario en el taxi a su primer servicio del día (máx. 5 por grupo).
 //
 //   ❌IDA❌VIE 18 DIC 📆
 //
