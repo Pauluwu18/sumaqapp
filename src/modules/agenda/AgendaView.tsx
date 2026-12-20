@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Calendar, ChevronLeft, ChevronRight, Search, 
   Download, Filter, Sparkles, AlertCircle, RefreshCw, Plus, 
-  Sun, Sunset, Clock, Zap, MapPin, LayoutGrid, Map as MapaIcono, Car as TaxiIcono 
+  Sun, Sunset, Clock, Zap, MapPin, LayoutGrid, Map as MapaIcono, Car as TaxiIcono,
+  X
 } from 'lucide-react';
 import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
 import { 
@@ -30,6 +31,7 @@ import { taxisPorServicio } from '../../utils/taxiServicio';
 import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../../integrations/supabase-main/caja';
 import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
+import { leerEtiquetaParada, compararEnElDia, quienesVanA, quienesVuelvenDesde, SOLO } from '../../utils/paradas';
 import { getTodayKey, formatMontoSoles, TURNOS } from '../../utils/businessRules';
 
 interface AgendaViewProps {
@@ -169,10 +171,27 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     servicios.filter(s => s.estado !== 'CANCELADO').reduce((m, s) => m.set(s.distrito, (m.get(s.distrito) || 0) + 1), new Map<string, number>())
   ).sort((a, b) => a[0].localeCompare(b[0], 'es'));
 
+  // Filtro por grupo de taxi (🚕 IDA TAXI 1, 🏠 VUELTA SOLO…): muestra a todo el grupo junto,
+  // de todos los turnos (la ida es el 1er servicio y la vuelta el último de cada operario)
+  const etiquetaParada = (() => {
+    const e = etiquetasCatalogo.find(x => x.id === filtroEtiqueta);
+    const p = e ? leerEtiquetaParada(e.nombre) : null;
+    return e && p ? { ...p, etiqueta: e } : null;
+  })();
+
   // Filtrado por turno actual y búsqueda
-  const serviciosDelTurno = servicios
-    .filter(s => s.horario === filtroTurno)
-    .sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
+  const serviciosDelTurno = etiquetaParada
+    ? servicios.filter(s => s.estado !== 'CANCELADO' && (asignaciones[s.id] || []).includes(etiquetaParada.etiqueta.id)).sort(compararEnElDia)
+    : servicios
+        .filter(s => s.horario === filtroTurno)
+        .sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
+
+  // Quiénes van en ese grupo (para el aviso de arriba de la lista)
+  const genteDelGrupo = etiquetaParada
+    ? [...new Set(serviciosDelTurno.flatMap(s => (etiquetaParada.tipo === 'IDA' ? quienesVanA(s, servicios) : quienesVuelvenDesde(s, servicios))))]
+        .map(id => operarios.find(o => o.id === id))
+        .filter((o): o is Operario => Boolean(o))
+    : [];
 
   const serviciosFiltrados = serviciosDelTurno.filter(s => {
     if (!delDistrito(s)) return false;
@@ -446,11 +465,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             <button
               onClick={() => setIdaAbierta(true)}
               className="px-3 py-2 rounded-xl bg-[#181D22] hover:bg-[#252D38] border border-[#2E3847] flex items-center gap-1.5 text-[#F0F4F8] text-xs font-black transition cursor-pointer"
-              title="Mensaje de IDA: con quién va cada operario en el taxi"
-              aria-label="Mensaje de ida en taxi"
+              title="Taxis del día: ida y vuelta de cada operario"
+              aria-label="Taxis del día"
             >
               <TaxiIcono className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">Ida</span>
+              <span className="hidden sm:inline">Taxis</span>
             </button>
 
             {onAgendaRapida && (
@@ -478,11 +497,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         {/* 2. Pestañas de Turno con Barra Indicadora Turquesa (Idéntico a captura SUMAQ) */}
         <div className="flex items-center border-b border-[#252D38] -mx-4 px-4 gap-5 pt-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TURNOS.map(t => ({ id: t, label: t, count: conteoTurno(t) })).map(t => {
-            const isActive = filtroTurno === t.id;
+            const isActive = filtroTurno === t.id && !etiquetaParada;
             return (
               <button
                 key={t.id}
-                onClick={() => setFiltroTurno(t.id)}
+                onClick={() => { setFiltroTurno(t.id); if (etiquetaParada) setFiltroEtiqueta('todas'); }}
                 className={`shrink-0 pb-3 pt-1 text-xs font-black flex items-center gap-2 transition relative cursor-pointer whitespace-nowrap ${
                   isActive ? 'text-[#00CED1]' : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
                 }`}
@@ -524,7 +543,17 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           </label>
           {[
             { id: 'todas', nombre: 'Todas', color: '', n: servicios.filter(s => s.estado !== 'CANCELADO').length },
-            ...etiquetasCatalogo.map(e => ({ id: e.id, nombre: e.nombre, color: e.color, n: servicios.filter(s => s.estado !== 'CANCELADO' && (asignaciones[s.id] || []).includes(e.id)).length })),
+            // Grupos de taxi primero (ida y luego vuelta), con nombre corto
+            ...[...etiquetasCatalogo]
+              .map(e => ({ e, p: leerEtiquetaParada(e.nombre) }))
+              .sort((a, b) => (a.p ? (a.p.tipo === 'IDA' ? 0 : 1) : 2) - (b.p ? (b.p.tipo === 'IDA' ? 0 : 1) : 2) || a.e.nombre.localeCompare(b.e.nombre, 'es', { numeric: true }))
+              .map(({ e, p }) => ({
+                id: e.id,
+                nombre: p ? `${p.tipo === 'IDA' ? '🚕 Ida' : '🏠 Vuelta'} · ${p.grupo === SOLO ? 'solos' : p.grupo.replace('TAXI', 'Taxi')}` : e.nombre,
+                color: e.color,
+                n: servicios.filter(s => s.estado !== 'CANCELADO' && (asignaciones[s.id] || []).includes(e.id)).length
+              }))
+              .filter(c => c.n > 0 || !leerEtiquetaParada(etiquetasCatalogo.find(e => e.id === c.id)?.nombre || '')),
             ...(etiquetasCatalogo.length ? [{ id: 'sin', nombre: 'Sin etiqueta', color: '#6B7A8F', n: servicios.filter(s => s.estado !== 'CANCELADO' && !(asignaciones[s.id] || []).length).length }] : [])
           ].map(c => {
             const activo = filtroEtiqueta === c.id;
@@ -571,6 +600,20 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           </div>
         </div>
 
+        {etiquetaParada && (
+          <div className="mt-2 mb-1 p-3 rounded-xl border flex items-start gap-2" style={{ borderColor: etiquetaParada.etiqueta.color + '80', background: etiquetaParada.etiqueta.color + '14' }}>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-black text-[#F0F4F8]">
+                {etiquetaParada.tipo === 'IDA' ? '🚕 Ida' : '🏠 Vuelta'} · {etiquetaParada.grupo === SOLO ? (etiquetaParada.tipo === 'IDA' ? 'van solos' : 'vuelven solos') : `${etiquetaParada.grupo.replace('TAXI', 'Taxi')} (${genteDelGrupo.length}P)`}
+              </p>
+              <p className="text-[11px] text-[#8A9BB0]">
+                {etiquetaParada.tipo === 'IDA' ? 'Primer servicio' : 'Último servicio'} de cada uno, todo el día{genteDelGrupo.length ? ` · ${genteDelGrupo.map(o => o.nombres || o.nombre_completo).join(', ')}` : ''}
+              </p>
+            </div>
+            <button type="button" onClick={() => setFiltroEtiqueta('todas')} className="shrink-0 p-1 text-[#8A9BB0] hover:text-[#F0F4F8] cursor-pointer" aria-label="Quitar filtro de taxi"><X className="w-4 h-4" /></button>
+          </div>
+        )}
+
         {/* 4. Lista de Filas Reordenables */}
         <div ref={listaRef} className="space-y-1.5 lg:space-y-1.5 pt-1.5 lg:pt-0">
           {cargando ? (
@@ -580,7 +623,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             </div>
           ) : serviciosFiltrados.length === 0 ? (
             <div className="text-center py-20 bg-[#13171C] rounded-2xl border border-[#232B36] p-6 space-y-3">
-              <p className="text-sm font-bold text-[#F0F4F8]">No hay citas en el {filtroTurno}{filtroDistrito ? ` en ${filtroDistrito}` : ''}</p>
+              <p className="text-sm font-bold text-[#F0F4F8]">{etiquetaParada ? 'No hay servicios en este grupo' : `No hay citas en el ${filtroTurno}`}{filtroDistrito ? ` en ${filtroDistrito}` : ''}</p>
               <p className="text-xs text-[#8A9BB0]">
                 Puedes agendar un nuevo servicio con el botón superior.
               </p>
@@ -602,7 +645,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 onShare={onShareService}
                 onEdit={onEditService}
                 onCancel={handleCancelarServicio}
-                onAgarrar={iniciarArrastre}
+                onAgarrar={etiquetaParada ? () => {} : iniciarArrastre}
                 levantada={arrastre?.id === svc.id}
                 hayArrastre={!!arrastre}
                 desplazamiento={desplazamiento(idx)}

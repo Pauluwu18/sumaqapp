@@ -1,41 +1,176 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Copy, Check, Send, Car, Home, AlertTriangle } from 'lucide-react';
+import { X, Copy, Check, Send, Car, Home, Wand2, ChevronDown, ChevronUp, Eraser } from 'lucide-react';
 import type { Operario, ServicioAgenda } from '../../types';
 import { armarMensajeIda, armarMensajeVuelta } from '../../utils/mensajeIda';
-import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
-import { crearParadasDe, operariosSinIda, operariosSinVuelta } from '../../utils/paradas';
+import { useEtiquetas, ponerParadaServicio } from '../../integrations/supabase-main/etiquetas';
+import { ordenarOperarios } from '../../integrations/supabase-operators/operators';
+import {
+  MAX_POR_TAXI, SOLO, crearParadasDe, idasDesactualizadas, primeroPorOperario, ultimoPorOperario,
+  vueltasDesactualizadas, type TipoParada
+} from '../../utils/paradas';
 import { claveOperario } from '../../utils/taxiServicio';
+import { ubicacionDeServicio } from '../../utils/sugerenciaOperarios';
+
+// =========================================================================
+// TAXIS DEL DÍA (ida y vuelta) en una sola pantalla:
+//   1) Cada operario en una tarjeta: tocar "Solo", "Taxi 1", "Taxi 2"… (máx. 3 por taxi)
+//   2) "Armar automático" junta a los que quedan cerca (sin pasar de 3 por taxi)
+//   3) El mensaje para el grupo se arma solo: Copiar o Enviar por WhatsApp
+// Se guarda con las mismas etiquetas de siempre (🚕 IDA TAXI 1, 🏠 VUELTA SOLO…).
+// =========================================================================
 
 interface Props {
   fecha: string;
   servicios: ServicioAgenda[];
   operarios: Operario[];
   onClose: () => void;
-  /** Abrir las etiquetas/paradas de un servicio (para completar las que faltan) */
+  /** (ya no se usa: todo se asigna aquí mismo) */
   onEtiquetar?: (svc: ServicioAgenda) => void;
 }
 
-type Tipo = 'IDA' | 'VUELTA';
+/** Un servicio donde empieza (ida) o termina (vuelta) el día de uno o más operarios */
+interface Tarjeta {
+  servicio: ServicioAgenda;
+  operarios: Operario[];
+  personas: number;
+  orden: number;
+}
 
-/** Mensajes de IDA y VUELTA para el grupo de operarios, armados con las etiquetas de paradas. */
-export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, onClose, onEtiquetar }) => {
+const KM_CERCA = 10; // para armar automático: juntar en el mismo taxi si quedan a menos de esto
+
+const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const r = Math.PI / 180;
+  const x = (b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r);
+  const y = (b.lat - a.lat) * r;
+  return Math.sqrt(x * x + y * y) * 6371;
+};
+
+const horaCorta = (h?: string) => {
+  const m = (h || '').toLowerCase().match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/);
+  return m ? `${m[1]}${m[2] && m[2] !== '00' ? `:${m[2]}` : ''}${m[3]}` : '';
+};
+
+const numTaxi = (t: string) => Number(t.replace(/\D/g, '')) || 0;
+
+export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, onClose }) => {
   const { nombresDe, asignaciones, catalogo } = useEtiquetas();
   const paradasDe = useMemo(() => crearParadasDe(nombresDe), [asignaciones, catalogo]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [tipo, setTipo] = useState<Tipo>('IDA');
-
-  const generado = useMemo(
-    () => (tipo === 'IDA' ? armarMensajeIda(fecha, servicios, operarios, paradasDe) : armarMensajeVuelta(fecha, servicios, operarios, paradasDe)),
-    [tipo, fecha, servicios, operarios, paradasDe]
-  );
-  const faltan = useMemo(() => (tipo === 'VUELTA' ? operariosSinVuelta(servicios, paradasDe) : operariosSinIda(servicios, paradasDe)), [tipo, servicios, paradasDe]);
-  const [texto, setTexto] = useState(generado);
+  const [tipo, setTipo] = useState<TipoParada>('IDA');
+  const [ocupado, setOcupado] = useState('');
+  const [verMensaje, setVerMensaje] = useState(false);
   const [copiado, setCopiado] = useState(false);
-  useEffect(() => setTexto(generado), [generado]);
+  // Elección hecha aquí, para verla al instante mientras se guarda
+  const [local, setLocal] = useState<Record<string, string | null>>({});
+  useEffect(() => setLocal({}), [tipo, fecha, asignaciones]);
 
-  const nombre = (id: string) => {
-    const o = operarios.find(x => x.id === id);
-    return o ? claveOperario(o.nombres || o.nombre_completo || '') : 'Operario';
+  const delDia = useMemo(() => servicios.filter(s => s.fecha === fecha && s.estado !== 'CANCELADO'), [servicios, fecha]);
+  const grupoDe = (id: string): string | undefined => (id in local ? local[id] || undefined : tipo === 'IDA' ? paradasDe(id).ida : paradasDe(id).vuelta);
+
+  // Tarjetas: primer servicio (ida) o último (vuelta) de cada operario, ordenadas por N° de operario
+  const tarjetas = useMemo<Tarjeta[]>(() => {
+    const mapa = tipo === 'IDA' ? primeroPorOperario(delDia) : ultimoPorOperario(delDia);
+    const orden = ordenarOperarios(operarios);
+    const porServicio = new Map<string, Tarjeta>();
+    for (const [opId, s] of mapa) {
+      const op = operarios.find(o => o.id === opId);
+      if (!op) continue;
+      const pos = orden.findIndex(o => o.id === opId);
+      const t = porServicio.get(s.id) || { servicio: s, operarios: [], personas: 0, orden: pos };
+      t.operarios.push(op);
+      t.personas = t.operarios.length;
+      t.orden = Math.min(t.orden, pos);
+      porServicio.set(s.id, t);
+    }
+    return [...porServicio.values()].sort((a, b) => a.orden - b.orden);
+  }, [tipo, delDia, operarios]);
+
+  // Personas por taxi (con lo elegido aquí)
+  const ocupacion = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of tarjetas) {
+      const g = grupoDe(t.servicio.id);
+      if (g && g !== SOLO) m.set(g, (m.get(g) || 0) + t.personas);
+    }
+    return m;
+  }, [tarjetas, local, paradasDe, tipo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const taxis = useMemo(() => {
+    const usados = [...ocupacion.keys()].sort((a, b) => numTaxi(a) - numTaxi(b));
+    const max = usados.reduce((m, t) => Math.max(m, numTaxi(t)), 0);
+    return [...usados, `TAXI ${max + 1}`];
+  }, [ocupacion]);
+
+  const nombre = (o: Operario) => claveOperario(o.nombres || o.nombre_completo || '');
+  const sinElegir = tarjetas.filter(t => !grupoDe(t.servicio.id));
+
+  const guardar = async (cambios: { id: string; grupo: string | null }[]) => {
+    setLocal(l => ({ ...l, ...Object.fromEntries(cambios.map(c => [c.id, c.grupo])) }));
+    setOcupado('Guardando…');
+    try {
+      for (const c of cambios) await ponerParadaServicio(c.id, tipo, c.grupo);
+      // Si cambió quién es el primero/último del día, se quita la etiqueta vieja que quedó
+      const viejos = tipo === 'IDA' ? idasDesactualizadas(delDia, paradasDe) : vueltasDesactualizadas(delDia, paradasDe);
+      for (const v of viejos) if (!cambios.some(c => c.id === v.id)) await ponerParadaServicio(v.id, tipo, null);
+      setOcupado('');
+    } catch {
+      setOcupado('No se pudo guardar. Revisa tu conexión.');
+    }
   };
+
+  const elegir = (t: Tarjeta, grupo: string) => guardar([{ id: t.servicio.id, grupo: grupoDe(t.servicio.id) === grupo ? null : grupo }]);
+
+  /** Junta en taxis (de máx. 3) a los que aún no tienen taxi, empezando por los que quedan más cerca. */
+  const armarAutomatico = () => {
+    const pendientes = sinElegir
+      .map(t => ({ t, pos: ubicacionDeServicio(t.servicio) }))
+      .filter(x => x.t.personas <= MAX_POR_TAXI);
+    if (!pendientes.length) return;
+    let siguiente = taxis.reduce((m, x) => Math.max(m, numTaxi(x)), 0);
+    if (ocupacion.size === 0) siguiente = 0;
+    const cambios: { id: string; grupo: string | null }[] = [];
+    while (pendientes.length) {
+      const base = pendientes.shift()!;
+      const grupo = [base];
+      let gente = base.t.personas;
+      for (;;) {
+        let mejor = -1;
+        let dist = Infinity;
+        pendientes.forEach((p, k) => {
+          if (gente + p.t.personas > MAX_POR_TAXI) return;
+          const d = Math.min(...grupo.map(g => (g.pos && p.pos ? km(g.pos, p.pos) : g.t.servicio.distrito === p.t.servicio.distrito ? 0 : Infinity)));
+          if (d < dist) { dist = d; mejor = k; }
+        });
+        if (mejor === -1 || dist > KM_CERCA) break;
+        const [p] = pendientes.splice(mejor, 1);
+        grupo.push(p);
+        gente += p.t.personas;
+      }
+      siguiente += 1;
+      for (const g of grupo) cambios.push({ id: g.t.servicio.id, grupo: `TAXI ${siguiente}` });
+    }
+    guardar(cambios);
+  };
+
+  const borrarTodo = () => {
+    const cambios = tarjetas.filter(t => grupoDe(t.servicio.id)).map(t => ({ id: t.servicio.id, grupo: null }));
+    if (cambios.length && confirm(`¿Quitar todos los taxis de ${tipo === 'IDA' ? 'ida' : 'vuelta'} de este día?`)) guardar(cambios);
+  };
+
+  // Mensaje para el grupo (con lo elegido aquí ya aplicado)
+  const paradasConLocal = useMemo(
+    () => (id: string) => {
+      const p = paradasDe(id);
+      if (!(id in local)) return p;
+      return tipo === 'IDA' ? { ...p, ida: local[id] || undefined } : { ...p, vuelta: local[id] || undefined };
+    },
+    [paradasDe, local, tipo]
+  );
+  const mensaje = useMemo(
+    () => (tipo === 'IDA' ? armarMensajeIda(fecha, delDia, operarios, paradasConLocal) : armarMensajeVuelta(fecha, delDia, operarios, paradasConLocal)),
+    [tipo, fecha, delDia, operarios, paradasConLocal]
+  );
+  const [texto, setTexto] = useState(mensaje);
+  useEffect(() => setTexto(mensaje), [mensaje]);
 
   const copiar = async () => {
     try {
@@ -52,74 +187,141 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
     setTimeout(() => setCopiado(false), 1800);
   };
 
+  const colorTipo = tipo === 'IDA' ? 'text-amber-400' : 'text-[#B197FC]';
+
   return (
     <div className="fixed inset-0 z-[70] bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div className="w-full sm:max-w-md bg-[#111418] border border-[#2E3847] rounded-t-3xl sm:rounded-3xl p-4 space-y-3 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-black text-[#F0F4F8] flex items-center gap-2">
-            {tipo === 'IDA' ? <Car className="w-4 h-4 text-amber-400" /> : <Home className="w-4 h-4 text-[#B197FC]" />}
-            Mensaje de {tipo === 'IDA' ? 'IDA' : 'VUELTA'} en taxi
+            <Car className="w-4 h-4 text-amber-400" /> Taxis del día
           </h3>
           <button onClick={onClose} className="p-1.5 rounded-lg bg-[#181D22] text-[#8A9BB0]" aria-label="Cerrar"><X className="w-4 h-4" /></button>
         </div>
 
         <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#181D22] border border-[#2E3847]">
-          {(['IDA', 'VUELTA'] as Tipo[]).map(t => (
-            <button key={t} type="button" onClick={() => setTipo(t)} className={`py-2 rounded-lg text-xs font-black ${tipo === t ? 'bg-[#252D38] text-[#F0F4F8]' : 'text-[#8A9BB0]'}`}>
-              {t === 'IDA' ? '🚕 Ida' : '🏠 Vuelta'}
+          {(['IDA', 'VUELTA'] as TipoParada[]).map(t => (
+            <button key={t} type="button" onClick={() => setTipo(t)} className={`py-2 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 ${tipo === t ? 'bg-[#252D38] text-[#F0F4F8]' : 'text-[#8A9BB0]'}`}>
+              {t === 'IDA' ? <><Car className="w-3.5 h-3.5 text-amber-400" />Ida (1er servicio)</> : <><Home className="w-3.5 h-3.5 text-[#B197FC]" />Vuelta (último)</>}
             </button>
           ))}
         </div>
 
-        {faltan.length > 0 && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
-            <p className="text-[11px] font-black text-amber-300 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" />Sin {tipo === 'IDA' ? 'ida' : 'vuelta'} asignada ({faltan.length})</p>
-            <div className="flex flex-wrap gap-1.5">
-              {faltan.map(f => (
-                <button
-                  key={f.operarioId}
-                  type="button"
-                  onClick={() => onEtiquetar?.(f.servicio)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#181D22] border border-[#2E3847] text-[11px] font-bold text-[#F0F4F8] cursor-pointer"
-                >
-                  {nombre(f.operarioId)} · {f.servicio.distrito}
-                </button>
+        {tarjetas.length === 0 ? (
+          <p className="text-xs text-[#8A9BB0] py-8 text-center">No hay servicios con operario asignado este día.</p>
+        ) : (
+          <>
+            {/* Paso 1 */}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-[#8A9BB0]">
+                <b className="text-[#F0F4F8]">1.</b> Toca cómo {tipo === 'IDA' ? 'va' : 'vuelve'} cada uno · máx. {MAX_POR_TAXI} por taxi
+                {sinElegir.length > 0 && <b className="text-amber-300"> · faltan {sinElegir.length}</b>}
+              </p>
+              <div className="flex gap-1 shrink-0">
+                {sinElegir.length > 0 && (
+                  <button type="button" disabled={!!ocupado && ocupado === 'Guardando…'} onClick={armarAutomatico} className="px-2.5 py-1.5 rounded-lg bg-[#00CED1]/15 border border-[#00CED1]/40 text-[#00CED1] text-[11px] font-black flex items-center gap-1 cursor-pointer" title="Junta en taxis a los que quedan cerca">
+                    <Wand2 className="w-3.5 h-3.5" /> Automático
+                  </button>
+                )}
+                {sinElegir.length < tarjetas.length && (
+                  <button type="button" onClick={borrarTodo} className="p-1.5 rounded-lg bg-[#181D22] border border-[#2E3847] text-[#8A9BB0] cursor-pointer" title="Quitar todos" aria-label="Quitar todos los taxis">
+                    <Eraser className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Los que van juntos quedan agrupados: Taxi 1, Taxi 2…, Solos y al final los que faltan */}
+            <div className="space-y-3">
+              {[
+                ...[...ocupacion.keys()].sort((a, b) => numTaxi(a) - numTaxi(b)).map(tx => ({
+                  clave: tx, titulo: `🚕 ${tx.replace('TAXI', 'Taxi')} · ${ocupacion.get(tx)}/${MAX_POR_TAXI} personas`, lista: tarjetas.filter(t => grupoDe(t.servicio.id) === tx), color: colorTipo
+                })),
+                { clave: SOLO, titulo: tipo === 'IDA' ? '🚶 Van solos' : '🚶 Vuelven solos', lista: tarjetas.filter(t => grupoDe(t.servicio.id) === SOLO), color: 'text-[#8A9BB0]' },
+                { clave: '', titulo: `Sin taxi todavía (${sinElegir.length})`, lista: sinElegir, color: 'text-amber-300' }
+              ].filter(g => g.lista.length).map(g => (
+                <div key={g.clave || 'sin'} className="space-y-1.5">
+                  <p className={`text-[11px] font-black ${g.color}`}>{g.titulo}</p>
+                  {g.lista.map(t => {
+                const elegido = grupoDe(t.servicio.id);
+                return (
+                  <div key={t.servicio.id} className={`p-2.5 rounded-xl border ${elegido ? 'bg-[#13171C] border-[#252D38]' : 'bg-amber-500/5 border-amber-500/30'}`}>
+                    <p className="text-xs font-black text-[#F0F4F8] truncate">
+                      {t.operarios.map(o => `${o.numero ? `${o.numero}. ` : ''}${nombre(o)}`).join(' y ')}
+                      <span className="font-bold text-[#8A9BB0]"> · {t.servicio.distrito}{horaCorta(t.servicio.hora_estimada) ? ` · ${horaCorta(t.servicio.hora_estimada)}` : ''}</span>
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      <button
+                        type="button"
+                        onClick={() => elegir(t, SOLO)}
+                        className={`px-3 py-2 rounded-lg border text-xs font-black cursor-pointer ${elegido === SOLO ? 'bg-[#00CED1] border-[#00CED1] text-slate-950' : 'bg-[#181D22] border-[#2E3847] text-[#C9D4E0]'}`}
+                      >
+                        🚶 Solo
+                      </button>
+                      {taxis.map(tx => {
+                        const activo = elegido === tx;
+                        const gente = (ocupacion.get(tx) || 0) - (activo ? t.personas : 0);
+                        const lleno = !activo && gente + t.personas > MAX_POR_TAXI;
+                        const nuevo = !ocupacion.has(tx);
+                        return (
+                          <button
+                            key={tx}
+                            type="button"
+                            disabled={lleno}
+                            onClick={() => elegir(t, tx)}
+                            className={`px-3 py-2 rounded-lg border text-xs font-black flex items-center gap-1 ${
+                              activo
+                                ? 'bg-[#00CED1] border-[#00CED1] text-slate-950 cursor-pointer'
+                                : lleno
+                                  ? 'bg-[#13171C] border-[#252D38] text-[#4A5A70] cursor-not-allowed'
+                                  : nuevo
+                                    ? 'bg-[#181D22] border-dashed border-[#2E3847] text-[#8A9BB0] cursor-pointer'
+                                    : 'bg-[#181D22] border-[#2E3847] text-[#C9D4E0] cursor-pointer'
+                            }`}
+                          >
+                            {activo && <Check className="w-3.5 h-3.5" />}
+                            🚕 {nuevo ? `+ ${tx.replace('TAXI', 'Taxi')}` : tx.replace('TAXI', 'Taxi')}
+                            {!nuevo && <span className="text-[10px] opacity-70">{gente + (activo ? t.personas : 0)}/{MAX_POR_TAXI}</span>}
+                            {lleno && <span className="text-[10px]">lleno</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+                </div>
               ))}
             </div>
-          </div>
-        )}
 
-        {generado ? (
-          <>
-            <p className="text-[11px] text-[#8A9BB0]">
-              {tipo === 'IDA'
-                ? 'Primer servicio de cada operario, agrupado por su etiqueta 🚕 IDA TAXI (máx. 3), en orden de parada.'
-                : 'Último servicio de cada operario, agrupado por su etiqueta 🏠 VUELTA (taxi de máx. 3 o solo).'}{' '}
-              Puedes corregir el texto antes de enviarlo.
-            </p>
-            <textarea
-              value={texto}
-              onChange={e => setTexto(e.target.value)}
-              rows={Math.min(18, texto.split('\n').length + 1)}
-              className="w-full bg-[#181D22] border border-[#2E3847] rounded-xl p-3 text-sm text-[#F0F4F8] font-mono leading-relaxed focus:ring-1 focus:ring-[#00CED1] focus:outline-none"
-            />
-            <div className="flex gap-2">
-              <button onClick={copiar} className="flex-1 py-2.5 rounded-xl bg-[#181D22] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5">
-                {copiado ? <><Check className="w-4 h-4 text-emerald-400" />Copiado</> : <><Copy className="w-4 h-4" />Copiar</>}
-              </button>
-              <a href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noopener noreferrer" className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5">
-                <Send className="w-4 h-4" />Enviar por WhatsApp
-              </a>
-            </div>
-          </>
-        ) : (
-          <p className="text-xs text-[#8A9BB0] py-6 text-center">
-            {tipo === 'IDA' ? (
-              <>Aún no hay etiquetas <b>🚕 IDA TAXI</b> este día.<br />Toca un operario de arriba para elegir su taxi de ida.</>
-            ) : (
-              <>Aún no hay etiquetas <b>🏠 VUELTA</b> este día.<br />Toca un operario de arriba para elegir si vuelve solo o en taxi.</>
+            {ocupado && <p className={`text-[11px] font-bold ${ocupado === 'Guardando…' ? 'text-[#8A9BB0]' : 'text-rose-400'}`}>{ocupado}</p>}
+
+            {/* Paso 3: mensaje */}
+            {mensaje && (
+              <div className="space-y-2">
+                <p className="text-[11px] text-[#8A9BB0]"><b className="text-[#F0F4F8]">2.</b> Manda el mensaje al grupo:</p>
+                <div className="flex gap-2">
+                  <button onClick={copiar} className="flex-1 py-2.5 rounded-xl bg-[#181D22] border border-[#2E3847] text-[#F0F4F8] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer">
+                    {copiado ? <><Check className="w-4 h-4 text-emerald-400" />Copiado</> : <><Copy className="w-4 h-4" />Copiar</>}
+                  </button>
+                  <a href={`https://wa.me/?text=${encodeURIComponent(texto)}`} target="_blank" rel="noopener noreferrer" className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5">
+                    <Send className="w-4 h-4" />WhatsApp
+                  </a>
+                </div>
+                <button type="button" onClick={() => setVerMensaje(v => !v)} className="w-full text-[11px] font-bold text-[#8A9BB0] flex items-center justify-center gap-1 cursor-pointer">
+                  {verMensaje ? <><ChevronUp className="w-3.5 h-3.5" />Ocultar mensaje</> : <><ChevronDown className="w-3.5 h-3.5" />Ver o corregir el mensaje</>}
+                </button>
+                {verMensaje && (
+                  <textarea
+                    value={texto}
+                    onChange={e => setTexto(e.target.value)}
+                    rows={Math.min(18, texto.split('\n').length + 1)}
+                    className="w-full bg-[#181D22] border border-[#2E3847] rounded-xl p-3 text-sm text-[#F0F4F8] font-mono leading-relaxed focus:ring-1 focus:ring-[#00CED1] focus:outline-none"
+                  />
+                )}
+              </div>
             )}
-          </p>
+          </>
         )}
       </div>
     </div>
