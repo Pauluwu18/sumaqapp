@@ -111,7 +111,8 @@ export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], oper
       ...t.paradas.map((p, i) => `${i + 1}. ${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`)
     ].join('\n')
   );
-  if (solos) bloques.push(['VAN SOLOS 🚶', ...solos.paradas.map(p => `• ${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`)].join('\n'));
+  // Cada uno que va solo es una parada aparte
+  if (solos) for (const p of solos.paradas) bloques.push(['VA SOLO 🚶', `1. ${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`].join('\n'));
   if (!bloques.length) return '';
   return `${cabecera}\n\n${bloques.join('\n\n')}`;
 };
@@ -124,8 +125,8 @@ export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], oper
 //   TAXI 3P🚕
 //   1. SURCO(150) / JORGE 🧑🏻‍🔧
 //
-//   VUELVEN SOLOS 🚶
-//   • ATE(120) / CARLOS 🧑🏻‍🔧
+//   VUELVE SOLO 🚶        ← cada uno que vuelve solo, aparte
+//   1. ATE(120) / CARLOS 🧑🏻‍🔧
 // =========================================================================
 export const armarMensajeVuelta = (fecha: string, servicios: ServicioAgenda[], operarios: Operario[], paradasDe: ParadasDe): string => {
   const nombreDe = (id: string) => {
@@ -151,6 +152,7 @@ export const armarMensajeVuelta = (fecha: string, servicios: ServicioAgenda[], o
       return [`TAXI ${personas}P🚕`, ...lista.map((x, i) => `${i + 1}. ${linea(x)}`)].join('\n');
     });
   const solos = grupos.get(SOLO);
-  if (solos?.length) bloques.push(['VUELVEN SOLOS 🚶', ...solos.map(x => `• ${linea(x)}`)].join('\n'));
+  // Cada uno que vuelve solo es una parada aparte
+  for (const x of solos || []) bloques.push(['VUELVE SOLO 🚶', `1. ${linea(x)}`].join('\n'));
   return `🏠VUELTA🏠${fechaCorta(fecha)} 📆\n\n${bloques.join('\n\n')}`;
 };

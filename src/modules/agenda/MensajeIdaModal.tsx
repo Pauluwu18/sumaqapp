@@ -237,7 +237,10 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
                 ...[...ocupacion.keys()].sort((a, b) => numTaxi(a) - numTaxi(b)).map(tx => ({
                   clave: tx, titulo: `🚕 ${tx.replace('TAXI', 'Taxi')} · ${ocupacion.get(tx)}/${MAX_POR_TAXI} personas`, lista: tarjetas.filter(t => grupoDe(t.servicio.id) === tx), color: colorTipo
                 })),
-                { clave: SOLO, titulo: tipo === 'IDA' ? '🚶 Van solos' : '🚶 Vuelven solos', lista: tarjetas.filter(t => grupoDe(t.servicio.id) === SOLO), color: 'text-[#8A9BB0]' },
+                // Cada uno que va solo es su propia parada (no se juntan)
+                ...tarjetas.filter(t => grupoDe(t.servicio.id) === SOLO).map(t => ({
+                  clave: `${SOLO}-${t.servicio.id}`, titulo: `🚶 ${tipo === 'IDA' ? 'Va solo' : 'Vuelve solo'} · ${t.operarios.map(nombre).join(' y ')}`, lista: [t], color: 'text-[#8A9BB0]'
+                })),
                 { clave: '', titulo: `Sin taxi todavía (${sinElegir.length})`, lista: sinElegir, color: 'text-amber-300' }
               ].filter(g => g.lista.length).map(g => (
                 <div key={g.clave || 'sin'} className="space-y-1.5">
