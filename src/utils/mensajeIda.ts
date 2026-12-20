@@ -2,10 +2,10 @@ import type { Operario, ServicioAgenda } from '../types';
 import { ordenTurno } from './businessRules';
 import { claveOperario } from './taxiServicio';
 import { formatearPrecioLimpio } from './whatsapp';
-import { SOLO, compararEnElDia, quienesVuelvenDesde, type ParadasDe } from './paradas';
+import { SOLO, compararEnElDia, quienesVanA, quienesVuelvenDesde, type ParadasDe } from './paradas';
 
 // =========================================================================
-// MENSAJE DE "IDA": con quién va cada operario en el taxi a su primer servicio (8:00 – 8:30am aprox).
+// MENSAJE DE "IDA": con quién va cada operario en el taxi a su primer servicio del día (máx. 3 por taxi).
 //
 //   ❌IDA❌VIE 18 DIC 📆
 //
@@ -62,15 +62,18 @@ export interface TaxiIda {
 }
 
 export const armarTaxisIda = (servicios: ServicioAgenda[], operarios: Operario[], paradasDe?: ParadasDe): TaxiIda[] => {
-  // Con etiquetas de IDA en el día, mandan las etiquetas; si no hay ninguna, se usa la movilidad (TAXI 1, TAXI 2…)
-  const usaEtiquetas = !!paradasDe && servicios.some(s => s.estado !== 'CANCELADO' && paradasDe(s.id).ida);
   const nombreDe = (id: string) => {
     const o = operarios.find(x => x.id === id);
     return o ? claveOperario(o.nombres || o.nombre_completo || '') : '';
   };
+  const activos = servicios.filter(s => s.estado !== 'CANCELADO');
+  // Con etiquetas de IDA en el día, mandan las etiquetas (primer servicio de cada operario);
+  // si no hay ninguna, se usa la movilidad (TAXI 1, TAXI 2…) del 1er turno como antes.
+  const usaEtiquetas = !!paradasDe && activos.some(s => paradasDe(s.id).ida);
+  const quienes = (s: ServicioAgenda) => (usaEtiquetas ? quienesVanA(s, activos) : idsDe(s));
   const grupos = new Map<string, ServicioAgenda[]>();
-  for (const s of servicios) {
-    if (s.estado === 'CANCELADO' || ordenTurno(s.horario) !== 0) continue;
+  for (const s of activos) {
+    if (usaEtiquetas ? !quienesVanA(s, activos).length : ordenTurno(s.horario) !== 0) continue;
     const taxi = usaEtiquetas ? paradasDe!(s.id).ida || null : taxiDe(s);
     if (!taxi) continue;
     grupos.set(taxi, [...(grupos.get(taxi) || []), s]);
@@ -78,14 +81,14 @@ export const armarTaxisIda = (servicios: ServicioAgenda[], operarios: Operario[]
   return [...grupos.entries()]
     .sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true }))
     .map(([taxi, lista]) => {
-      const ordenados = [...lista].sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0) || minutosDeHora(a.hora_estimada) - minutosDeHora(b.hora_estimada));
+      const ordenados = [...lista].sort((a, b) => compararEnElDia(a, b) || minutosDeHora(a.hora_estimada) - minutosDeHora(b.hora_estimada));
       const paradas = ordenados.map(servicio => ({
         servicio,
         distrito: nombreDistrito(servicio.distrito),
         precio: (Number(servicio.precio_final) || 0) + (Number(servicio.monto_extra) || 0),
-        operarios: idsDe(servicio).map(nombreDe).filter(Boolean)
+        operarios: quienes(servicio).map(nombreDe).filter(Boolean)
       }));
-      const distintos = new Set(ordenados.flatMap(idsDe));
+      const distintos = new Set(ordenados.flatMap(quienes));
       return { taxi, paradas, personas: distintos.size || paradas.length };
     })
     // Primero los taxis con más gente (3P, 3P, 2P, 1P), como se manda en el grupo
@@ -98,8 +101,9 @@ const fechaCorta = (fecha: string) => {
 };
 
 export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], operarios: Operario[], paradasDe?: ParadasDe): string => {
-  const taxis = armarTaxisIda(servicios, operarios, paradasDe);
-  if (!taxis.length) return '';
+  const todos = armarTaxisIda(servicios, operarios, paradasDe);
+  const taxis = todos.filter(t => t.taxi !== SOLO);
+  const solos = todos.find(t => t.taxi === SOLO);
   const cabecera = `❌IDA❌${fechaCorta(fecha)} 📆`;
   const bloques = taxis.map(t =>
     [
@@ -107,6 +111,8 @@ export const armarMensajeIda = (fecha: string, servicios: ServicioAgenda[], oper
       ...t.paradas.map((p, i) => `${i + 1}. ${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`)
     ].join('\n')
   );
+  if (solos) bloques.push(['VAN SOLOS 🚶', ...solos.paradas.map(p => `• ${p.distrito}(${formatearPrecioLimpio(p.precio).replace('S/', '')}) / ${p.operarios.join(' Y ') || 'SIN ASIGNAR'} 🧑🏻‍🔧`)].join('\n'));
+  if (!bloques.length) return '';
   return `${cabecera}\n\n${bloques.join('\n\n')}`;
 };
 

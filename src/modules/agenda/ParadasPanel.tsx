@@ -6,8 +6,8 @@ import { fetchServiciosPorFecha, getServiciosCacheadosPorFecha } from '../../int
 import { getOperariosCacheados } from '../../integrations/supabase-operators/operators';
 import { claveOperario } from '../../utils/taxiServicio';
 import {
-  MAX_IDA, MAX_VUELTA, SOLO, crearParadasDe, esDeManana, idsOperarios, opcionesTaxi, personasEnGrupo,
-  quienesVuelvenDesde, vueltasDesactualizadas, type TipoParada
+  MAX_IDA, MAX_VUELTA, SOLO, crearParadasDe, idasDesactualizadas, opcionesTaxi, personasEnGrupo,
+  quienesVanA, quienesVuelvenDesde, vueltasDesactualizadas, type TipoParada
 } from '../../utils/paradas';
 
 interface PanelProps {
@@ -41,9 +41,9 @@ export const ParadasPanel: React.FC<PanelProps> = ({ servicio, servicios, operar
     const o = operarios.find(x => x.id === id);
     return o ? claveOperario(o.nombres || o.nombre_completo || '') : '?';
   };
-  const vanIda = idsOperarios(servicio);
+  const vanIda = quienesVanA(servicio, delDia);
   const vuelven = quienesVuelvenDesde(servicio, delDia);
-  const pideIda = esDeManana(servicio);
+  const pideIda = vanIda.length > 0;
   const pideVuelta = vuelven.length > 0;
 
   const elegir = async (tipo: TipoParada, grupo: string | null) => {
@@ -51,10 +51,11 @@ export const ParadasPanel: React.FC<PanelProps> = ({ servicio, servicios, operar
     setGuardando(true);
     try {
       await ponerParadaServicio(servicio.id, tipo, grupo);
-      // Si este pasó a ser el último servicio, se limpia la VUELTA que quedó en el anterior
-      if (tipo === 'VUELTA' && grupo) {
-        for (const viejo of vueltasDesactualizadas(delDia, paradasDe)) {
-          if (viejo.id !== servicio.id) await ponerParadaServicio(viejo.id, 'VUELTA', null);
+      // Si este pasó a ser el primer/último servicio, se limpia la etiqueta que quedó en el anterior
+      if (grupo) {
+        const viejos = tipo === 'IDA' ? idasDesactualizadas(delDia, paradasDe) : vueltasDesactualizadas(delDia, paradasDe);
+        for (const viejo of viejos) {
+          if (viejo.id !== servicio.id) await ponerParadaServicio(viejo.id, tipo, null);
         }
       }
     } finally {
@@ -81,7 +82,7 @@ export const ParadasPanel: React.FC<PanelProps> = ({ servicio, servicios, operar
   if (!pideIda && !pideVuelta) {
     return (
       <p className="text-[11px] text-[#8A9BB0] p-3 rounded-xl bg-[#13171C] border border-[#252D38]">
-        Este servicio no es del 1er turno ni el último del día de su operario, así que no lleva parada de ida ni de vuelta.
+        Este servicio no es el primero ni el último del día de su operario (o aún no tiene operario), así que no lleva ida ni vuelta.
       </p>
     );
   }
@@ -90,13 +91,15 @@ export const ParadasPanel: React.FC<PanelProps> = ({ servicio, servicios, operar
     <div className="space-y-3">
       {pideIda && (
         <section className="space-y-2 p-3 rounded-xl bg-[#13171C] border border-[#252D38]">
-          <h5 className="text-xs font-black text-amber-400 flex items-center gap-1.5"><Car className="w-4 h-4" />IDA · 1er turno</h5>
+          <h5 className="text-xs font-black text-amber-400 flex items-center gap-1.5"><Car className="w-4 h-4" />IDA · primer servicio</h5>
           <p className="text-[11px] text-[#8A9BB0]">
-            {vanIda.length ? vanIda.map(nombre).join(' y ') : 'Sin operario asignado'} · ¿en qué taxi va? (máx. {MAX_IDA} por taxi)
+            Va{vanIda.length > 1 ? 'n' : ''} a su primer servicio: <b className="text-[#F0F4F8]">{vanIda.map(nombre).join(' y ')}</b> · ¿en qué taxi? (máx. {MAX_IDA} personas)
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {fila('IDA', Math.max(1, vanIda.length), MAX_IDA)}
-            <button type="button" disabled={guardando} onClick={() => elegir('IDA', null)} className={chip(!actual.ida, false)}>Sin taxi</button>
+            <button type="button" disabled={guardando} onClick={() => elegir('IDA', actual.ida === SOLO ? null : SOLO)} className={chip(actual.ida === SOLO, false)}>
+              {actual.ida === SOLO && <Check className="w-3.5 h-3.5 text-[#00CED1]" />}🚶 Va solo
+            </button>
+            {fila('IDA', vanIda.length, MAX_IDA)}
           </div>
         </section>
       )}

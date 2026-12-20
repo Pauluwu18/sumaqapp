@@ -3,7 +3,7 @@ import { X, Copy, Check, Send, Car, Home, AlertTriangle } from 'lucide-react';
 import type { Operario, ServicioAgenda } from '../../types';
 import { armarMensajeIda, armarMensajeVuelta } from '../../utils/mensajeIda';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
-import { crearParadasDe, operariosSinVuelta } from '../../utils/paradas';
+import { crearParadasDe, operariosSinIda, operariosSinVuelta } from '../../utils/paradas';
 import { claveOperario } from '../../utils/taxiServicio';
 
 interface Props {
@@ -27,7 +27,7 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
     () => (tipo === 'IDA' ? armarMensajeIda(fecha, servicios, operarios, paradasDe) : armarMensajeVuelta(fecha, servicios, operarios, paradasDe)),
     [tipo, fecha, servicios, operarios, paradasDe]
   );
-  const faltan = useMemo(() => (tipo === 'VUELTA' ? operariosSinVuelta(servicios, paradasDe) : []), [tipo, servicios, paradasDe]);
+  const faltan = useMemo(() => (tipo === 'VUELTA' ? operariosSinVuelta(servicios, paradasDe) : operariosSinIda(servicios, paradasDe)), [tipo, servicios, paradasDe]);
   const [texto, setTexto] = useState(generado);
   const [copiado, setCopiado] = useState(false);
   useEffect(() => setTexto(generado), [generado]);
@@ -66,14 +66,14 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
         <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#181D22] border border-[#2E3847]">
           {(['IDA', 'VUELTA'] as Tipo[]).map(t => (
             <button key={t} type="button" onClick={() => setTipo(t)} className={`py-2 rounded-lg text-xs font-black ${tipo === t ? 'bg-[#252D38] text-[#F0F4F8]' : 'text-[#8A9BB0]'}`}>
-              {t === 'IDA' ? '🚕 Ida (mañana)' : '🏠 Vuelta'}
+              {t === 'IDA' ? '🚕 Ida' : '🏠 Vuelta'}
             </button>
           ))}
         </div>
 
         {faltan.length > 0 && (
           <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
-            <p className="text-[11px] font-black text-amber-300 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" />Sin vuelta asignada ({faltan.length})</p>
+            <p className="text-[11px] font-black text-amber-300 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" />Sin {tipo === 'IDA' ? 'ida' : 'vuelta'} asignada ({faltan.length})</p>
             <div className="flex flex-wrap gap-1.5">
               {faltan.map(f => (
                 <button
@@ -93,7 +93,7 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
           <>
             <p className="text-[11px] text-[#8A9BB0]">
               {tipo === 'IDA'
-                ? 'Servicios del 1er turno agrupados por su etiqueta 🚕 IDA TAXI, en orden de parada.'
+                ? 'Primer servicio de cada operario, agrupado por su etiqueta 🚕 IDA TAXI (máx. 3), en orden de parada.'
                 : 'Último servicio de cada operario, agrupado por su etiqueta 🏠 VUELTA (taxi de máx. 3 o solo).'}{' '}
               Puedes corregir el texto antes de enviarlo.
             </p>
@@ -115,7 +115,7 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
         ) : (
           <p className="text-xs text-[#8A9BB0] py-6 text-center">
             {tipo === 'IDA' ? (
-              <>No hay servicios del <b>1er turno</b> con etiqueta <b>🚕 IDA TAXI</b> este día.<br />Mantén presionado un servicio de la mañana para elegir su taxi.</>
+              <>Aún no hay etiquetas <b>🚕 IDA TAXI</b> este día.<br />Toca un operario de arriba para elegir su taxi de ida.</>
             ) : (
               <>Aún no hay etiquetas <b>🏠 VUELTA</b> este día.<br />Toca un operario de arriba para elegir si vuelve solo o en taxi.</>
             )}

@@ -4,9 +4,10 @@ import { ordenTurno } from './businessRules';
 // =========================================================================
 // PARADAS DE IDA Y VUELTA CON ETIQUETAS
 //
-// IDA    → se pone en los servicios del 1er turno (mañana): "🚕 IDA TAXI 1", "🚕 IDA TAXI 2"…
+// IDA    → se pone en el PRIMER servicio del día de cada operario: "🚕 IDA TAXI 1", "🚕 IDA TAXI 2"…
 // VUELTA → se pone en el ÚLTIMO servicio del día de cada operario:
-//          "🏠 VUELTA SOLO" (regresa por su cuenta) o "🏠 VUELTA TAXI 1"… (máx. 3 personas por taxi)
+//          "🏠 VUELTA SOLO" (regresa por su cuenta) o "🏠 VUELTA TAXI 1"…
+// Máximo 3 personas por taxi, tanto de ida como de vuelta.
 //
 // Son etiquetas normales (mismas tablas que las demás), así se ven en la agenda,
 // se filtran con los chips y se sincronizan en tiempo real entre equipos.
@@ -14,8 +15,9 @@ import { ordenTurno } from './businessRules';
 
 export type TipoParada = 'IDA' | 'VUELTA';
 
-export const MAX_IDA = 4; // un taxi lleva hasta 4 operarios a sus primeros servicios
+export const MAX_IDA = 3; // máximo 3 personas por taxi de ida
 export const MAX_VUELTA = 3; // de regreso: solo o con máximo 3 personas por taxi
+export const MAX_POR_TAXI = 3;
 
 export const COLOR_IDA = '#FFB62E';
 export const COLOR_VUELTA = '#B197FC';
@@ -27,7 +29,7 @@ export const nombreEtiquetaParada = (tipo: TipoParada, grupo: string) =>
 /** Lee una etiqueta de parada: "🚕 IDA TAXI 2" → { tipo: 'IDA', grupo: 'TAXI 2' } */
 export const leerEtiquetaParada = (nombre: string): { tipo: TipoParada; grupo: string } | null => {
   const t = (nombre || '').toUpperCase();
-  const ida = t.match(/\bIDA\s+(TAXI\s*\d+)/);
+  const ida = t.match(/\bIDA\s+(TAXI\s*\d+|SOLO)/);
   if (ida) return { tipo: 'IDA', grupo: ida[1].replace(/\s+/g, ' ').replace(/TAXI(\d)/, 'TAXI $1') };
   const vuelta = t.match(/\bVUELTA\s+(TAXI\s*\d+|SOLO)/);
   if (vuelta) return { tipo: 'VUELTA', grupo: vuelta[1].replace(/\s+/g, ' ').replace(/TAXI(\d)/, 'TAXI $1') };
@@ -64,6 +66,21 @@ export const ultimoPorOperario = (servicios: ServicioAgenda[]): Map<string, Serv
   return m;
 };
 
+/** Primer servicio del día de cada operario */
+export const primeroPorOperario = (servicios: ServicioAgenda[]): Map<string, ServicioAgenda> => {
+  const m = new Map<string, ServicioAgenda>();
+  for (const s of [...activos(servicios)].sort(compararEnElDia)) {
+    for (const id of idsOperarios(s)) if (!m.has(id)) m.set(id, s);
+  }
+  return m;
+};
+
+/** Operarios para los que este servicio es el primero del día (los que van en taxi a este servicio) */
+export const quienesVanA = (servicio: ServicioAgenda, servicios: ServicioAgenda[]): string[] => {
+  const primeros = primeroPorOperario(servicios.some(s => s.id === servicio.id) ? servicios : [...servicios, servicio]);
+  return idsOperarios(servicio).filter(id => primeros.get(id)?.id === servicio.id);
+};
+
 /** Operarios para los que este servicio es el último del día (los que regresan desde aquí) */
 export const quienesVuelvenDesde = (servicio: ServicioAgenda, servicios: ServicioAgenda[]): string[] => {
   const ultimos = ultimoPorOperario(servicios.some(s => s.id === servicio.id) ? servicios : [...servicios, servicio]);
@@ -96,7 +113,7 @@ export const personasEnGrupo = (
     if (s.id === excepto) continue;
     const p = paradasDe(s.id);
     if ((tipo === 'IDA' ? p.ida : p.vuelta) !== grupo) continue;
-    const ids = tipo === 'IDA' ? idsOperarios(s) : quienesVuelvenDesde(s, servicios);
+    const ids = tipo === 'IDA' ? quienesVanA(s, servicios) : quienesVuelvenDesde(s, servicios);
     (ids.length ? ids : [s.id]).forEach(id => gente.add(id));
   }
   return gente.size;
@@ -121,7 +138,7 @@ export const opcionesTaxi = (tipo: TipoParada, servicios: ServicioAgenda[], para
 
 /** Qué pedir después de agendar un servicio */
 export const paradasPendientes = (servicio: ServicioAgenda, servicios: ServicioAgenda[]) => ({
-  ida: esDeManana(servicio),
+  ida: quienesVanA(servicio, servicios).length > 0,
   vuelta: quienesVuelvenDesde(servicio, servicios).length > 0
 });
 
@@ -133,4 +150,14 @@ export const vueltasDesactualizadas = (servicios: ServicioAgenda[], paradasDe: P
 export const operariosSinVuelta = (servicios: ServicioAgenda[], paradasDe: ParadasDe): { operarioId: string; servicio: ServicioAgenda }[] =>
   [...ultimoPorOperario(servicios).entries()]
     .filter(([, s]) => !paradasDe(s.id).vuelta)
+    .map(([operarioId, servicio]) => ({ operarioId, servicio }));
+
+/** Servicios con etiqueta de IDA que ya no son el primero de nadie (se agendó otro antes) */
+export const idasDesactualizadas = (servicios: ServicioAgenda[], paradasDe: ParadasDe): ServicioAgenda[] =>
+  activos(servicios).filter(s => paradasDe(s.id).ida && quienesVanA(s, servicios).length === 0);
+
+/** Operarios cuyo primer servicio del día aún no tiene etiqueta de IDA */
+export const operariosSinIda = (servicios: ServicioAgenda[], paradasDe: ParadasDe): { operarioId: string; servicio: ServicioAgenda }[] =>
+  [...primeroPorOperario(servicios).entries()]
+    .filter(([, s]) => !paradasDe(s.id).ida)
     .map(([operarioId, servicio]) => ({ operarioId, servicio }));
