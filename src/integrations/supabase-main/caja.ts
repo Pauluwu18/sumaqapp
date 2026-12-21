@@ -25,7 +25,7 @@ export interface MovimientoCaja {
   sincronizado?: boolean; // solo local: false mientras no llegue a Supabase
 }
 
-export { CATEGORIAS_EXCEL, leerMetaConcepto, limpiarConcepto, armarConcepto, PRECIO_ESPUMA, armarConceptoEspuma, cantidadEspuma } from './cajaCategorias';
+export { CATEGORIAS_EXCEL, leerMetaConcepto, limpiarConcepto, armarConcepto, PRECIO_ESPUMA, COMISION_ESPUMA, armarConceptoEspuma, cantidadEspuma, datosEspuma } from './cajaCategorias';
 export type { CategoriaExcel } from './cajaCategorias';
 import { limpiarConcepto } from './cajaCategorias';
 

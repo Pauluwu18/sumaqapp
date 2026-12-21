@@ -10,8 +10,10 @@ import {
   horaLocalAhora,
   suscribirCaja,
   PRECIO_ESPUMA,
+  COMISION_ESPUMA,
   armarConceptoEspuma,
   cantidadEspuma,
+  datosEspuma,
   type MovimientoCaja
 } from '../../integrations/supabase-main/caja';
 import { fetchOperarios, getOperariosCacheados } from '../../integrations/supabase-operators/operators';
@@ -20,13 +22,40 @@ import { lunesDeSemana, sumarDias } from './reporteSemanalCore';
 
 // =========================================================================
 // VENTAS DE ESPUMADORAS (aparte de los reportes de servicios)
-// Cada espumadora vendida por un operario es una venta de S/ 5 que entra a Caja.
+// Cada venta entra a Caja con su precio por unidad (los operarios la venden a distintos
+// precios, p. ej. S/ 15 o S/ 20) y guarda la comisión del dueño por unidad (S/ 1 por defecto).
+// Ambos se pueden cambiar en cada venta.
 // Aquí se registra y se ve el resumen por día y por semana, por operario.
 // =========================================================================
 
 const DIAS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const METODOS = ['Efectivo', 'Yape', 'Plin'];
 const soles = (n: number) => `S/ ${n.toFixed(2)}`;
+const sol = (n: number) => `S/ ${Number.isInteger(n) ? n : n.toFixed(2)}`;
+const PRECIOS_RAPIDOS = [5, 15, 20];
+
+// Último precio y comisión usados: se proponen en la siguiente venta
+const CLAVE_ULTIMO = 'sumaq_espuma_ultimo';
+const leerUltimo = (): { precio: number; comision: number } => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLAVE_ULTIMO) || 'null');
+    const precio = Number(v?.precio);
+    const comision = Number(v?.comision);
+    return {
+      precio: precio > 0 ? precio : PRECIO_ESPUMA,
+      comision: comision >= 0 && v?.comision !== undefined ? comision : COMISION_ESPUMA
+    };
+  } catch {
+    return { precio: PRECIO_ESPUMA, comision: COMISION_ESPUMA };
+  }
+};
+const guardarUltimo = (precio: number, comision: number) => {
+  try {
+    localStorage.setItem(CLAVE_ULTIMO, JSON.stringify({ precio, comision }));
+  } catch {
+    /* sin almacenamiento */
+  }
+};
 const etiqueta = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' });
 const primerNombre = (o: Operario) => (o.nombres || o.nombre_completo || '').trim().split(/\s+/)[0] || 'Operario';
 
@@ -67,21 +96,27 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
     return () => { vigente = false; quitar(); };
   }, [abierto, registrando, editando, lunes, domingo]);
 
-  // Ventas de la semana: operario → día → cantidad
+  // Ventas de la semana: operario → día → cantidad, total vendido y comisión
   const ventas = useMemo(() => {
-    const porOp = new Map<string, { nombre: string; dias: Record<string, number> }>();
+    type Acum = { und: number; total: number; comision: number };
+    const vacio = (): Acum => ({ und: 0, total: 0, comision: 0 });
+    const porOp = new Map<string, { nombre: string; dias: Record<string, Acum> }>();
     for (const m of movs) {
       if (m.tipo !== 'ENTRADA') continue;
-      const n = cantidadEspuma(m.concepto);
-      if (!n) continue;
+      const d = datosEspuma(m.concepto, Number(m.monto) || 0);
+      if (!d.cantidad) continue;
       const k = claveOperario(m.operario || 'Sin operario');
       if (!porOp.has(k)) porOp.set(k, { nombre: (m.operario || 'Sin operario').split(/\s+/)[0], dias: {} });
       const f = porOp.get(k)!;
-      f.dias[m.fecha] = (f.dias[m.fecha] || 0) + n;
+      const a = (f.dias[m.fecha] ||= vacio());
+      a.und += d.cantidad;
+      a.total += Number(m.monto) || d.cantidad * d.precio;
+      a.comision += d.cantidad * d.comision;
     }
+    const sumar = (l: Acum[]) => l.reduce((a, x) => ({ und: a.und + x.und, total: a.total + x.total, comision: a.comision + x.comision }), vacio());
     return [...porOp.values()]
-      .map(f => ({ ...f, dia: f.dias[fecha] || 0, semana: Object.values(f.dias).reduce((a, x) => a + x, 0) }))
-      .sort((a, b) => (vista === 'dia' ? b.dia - a.dia : b.semana - a.semana) || a.nombre.localeCompare(b.nombre, 'es'));
+      .map(f => ({ ...f, dia: f.dias[fecha] || vacio(), semana: sumar(Object.values(f.dias)) }))
+      .sort((a, b) => (vista === 'dia' ? b.dia.und - a.dia.und : b.semana.und - a.semana.und) || a.nombre.localeCompare(b.nombre, 'es'));
   }, [movs, fecha, vista]);
 
   // Cada venta registrada (para editar o quitar), la más reciente arriba
@@ -99,9 +134,14 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
     await eliminarMovimiento(m);
   };
 
-  const totalDia = ventas.reduce((a, f) => a + f.dia, 0);
-  const totalSemana = ventas.reduce((a, f) => a + f.semana, 0);
-  const filas = vista === 'dia' ? ventas.filter(f => f.dia > 0) : ventas.filter(f => f.semana > 0);
+  const filas = ventas.filter(f => (vista === 'dia' ? f.dia : f.semana).und > 0);
+  const totales = filas.reduce(
+    (a, f) => {
+      const x = vista === 'dia' ? f.dia : f.semana;
+      return { und: a.und + x.und, total: a.total + x.total, comision: a.comision + x.comision };
+    },
+    { und: 0, total: 0, comision: 0 }
+  );
 
   return (
     <section className="bg-[#13171C] border border-[#252D38] rounded-2xl">
@@ -110,7 +150,7 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
           <ShoppingBag className="w-5 h-5 text-pink-400" />
           <span className="flex-1">
             <span className="block text-sm font-black text-[#F0F4F8]">Ventas de espumadoras</span>
-            <span className="block text-[10px] text-[#8A9BB0]">S/ {PRECIO_ESPUMA} cada una · se cuenta por día y por semana</span>
+            <span className="block text-[10px] text-[#8A9BB0]">Precio y comisión por venta · se cuenta por día y por semana</span>
           </span>
           <ChevronDown className={`w-4 h-4 text-[#8A9BB0] transition ${abierto ? 'rotate-180' : ''}`} />
         </button>
@@ -143,22 +183,22 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
           ) : (
             <div className="space-y-1.5">
               {filas.map(f => {
-                const n = vista === 'dia' ? f.dia : f.semana;
+                const x = vista === 'dia' ? f.dia : f.semana;
                 return (
                   <div key={f.nombre} className="rounded-xl bg-[#181D22] border border-[#252D38] px-3 py-2">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xs font-black text-[#F0F4F8] uppercase">{f.nombre}</span>
-                      <span className="text-sm font-black text-pink-400">{soles(n * PRECIO_ESPUMA)}</span>
+                      <span className="text-sm font-black text-pink-400">{soles(x.total)}</span>
                     </div>
                     <p className="text-[10.5px] text-[#8A9BB0]">
-                      {n} espumadora{n === 1 ? '' : 's'} × S/ {PRECIO_ESPUMA}
+                      {x.und} espumadora{x.und === 1 ? '' : 's'} · tu comisión <b className="text-emerald-400">{soles(x.comision)}</b>
                     </p>
                     {vista === 'semana' && (
                       <div className="grid grid-cols-7 gap-1 mt-1.5">
                         {diasSemana.map((d, i) => (
                           <div key={d} className={`text-center rounded-md py-0.5 ${d === fecha ? 'bg-pink-500/15' : 'bg-[#111418]'}`}>
                             <span className="block text-[9px] text-[#5A6D82]">{DIAS[i]}</span>
-                            <span className={`block text-[11px] font-black ${f.dias[d] ? 'text-[#F0F4F8]' : 'text-[#2E3847]'}`}>{f.dias[d] || 0}</span>
+                            <span className={`block text-[11px] font-black ${f.dias[d]?.und ? 'text-[#F0F4F8]' : 'text-[#2E3847]'}`}>{f.dias[d]?.und || 0}</span>
                           </div>
                         ))}
                       </div>
@@ -168,9 +208,13 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
               })}
               <div className="flex justify-between px-1 pt-1 text-xs font-black">
                 <span className="text-[#8A9BB0]">
-                  Total {vista === 'dia' ? 'del día' : 'de la semana'} · {vista === 'dia' ? totalDia : totalSemana} und.
+                  Total {vista === 'dia' ? 'del día' : 'de la semana'} · {totales.und} und.
                 </span>
-                <span className="text-[#F0F4F8]">{soles((vista === 'dia' ? totalDia : totalSemana) * PRECIO_ESPUMA)}</span>
+                <span className="text-[#F0F4F8]">{soles(totales.total)}</span>
+              </div>
+              <div className="flex justify-between px-1 text-xs font-black">
+                <span className="text-[#8A9BB0]">Tu comisión {vista === 'dia' ? 'del día' : 'de la semana'}</span>
+                <span className="text-emerald-400">{soles(totales.comision)}</span>
               </div>
             </div>
           )}
@@ -180,13 +224,14 @@ export const VentasEspuma: React.FC<Props> = ({ fecha }) => {
                 Ventas registradas {vista === 'dia' ? 'del día' : 'de la semana'}
               </p>
               {registros.map(m => {
-                const n = cantidadEspuma(m.concepto);
+                const d = datosEspuma(m.concepto, Number(m.monto) || 0);
                 return (
                   <div key={m.id} className="flex items-center gap-2 rounded-lg bg-[#111418] border border-[#252D38] px-2.5 py-1.5">
                     <span className="flex-1 min-w-0 text-[11px] text-[#F0F4F8] truncate">
                       {vista === 'semana' && <span className="text-[#5A6D82]">{etiqueta(m.fecha).split(',')[0]} · </span>}
-                      <span className="text-[#5A6D82]">{m.hora.slice(0, 5)}</span> · <b>{(m.operario || 'Sin operario').split(/\s+/)[0]}</b> · {n} und. ·{' '}
-                      <span className="text-pink-400 font-black">S/ {m.monto}</span> · <span className="text-[#8A9BB0]">{m.metodo_pago}</span>
+                      <span className="text-[#5A6D82]">{m.hora.slice(0, 5)}</span> · <b>{(m.operario || 'Sin operario').split(/\s+/)[0]}</b> · {d.cantidad} × {sol(d.precio)} ·{' '}
+                      <span className="text-pink-400 font-black">S/ {m.monto}</span> · <span className="text-emerald-400">com. {sol(d.cantidad * d.comision)}</span> ·{' '}
+                      <span className="text-[#8A9BB0]">{m.metodo_pago}</span>
                     </span>
                     {borrando === m.id ? (
                       <span className="flex items-center gap-1 shrink-0">
@@ -242,7 +287,14 @@ const RegistrarVenta: React.FC<{
     ? operarios.find(o => claveOperario(o.nombres || o.nombre_completo || '') === claveOperario(editando.operario))?.id || ''
     : '';
   const [opId, setOpId] = useState(opInicial);
-  const [cantidad, setCantidad] = useState(editando ? cantidadEspuma(editando.concepto) || 1 : 1);
+  const datos = editando ? datosEspuma(editando.concepto, Number(editando.monto) || 0) : null;
+  const ultimo = leerUltimo();
+  const [cantidad, setCantidad] = useState(datos?.cantidad || 1);
+  const [precioTxt, setPrecioTxt] = useState(String(datos ? Math.round(datos.precio * 100) / 100 : ultimo.precio));
+  const [comisionTxt, setComisionTxt] = useState(String(datos ? datos.comision : ultimo.comision));
+  const precio = Number(precioTxt.replace(',', '.'));
+  const comision = Number(comisionTxt.replace(',', '.'));
+  const totalVenta = Math.round(cantidad * (precio || 0) * 100) / 100;
   const [metodo, setMetodo] = useState(editando?.metodo_pago || 'Efectivo');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
@@ -251,6 +303,18 @@ const RegistrarVenta: React.FC<{
     const op = operarios.find(o => o.id === opId);
     if (!op) {
       setError('Elige el operario que vendió');
+      return;
+    }
+    if (!(precio > 0)) {
+      setError('Escribe el precio de cada espumadora');
+      return;
+    }
+    if (!(comision >= 0) || comisionTxt.trim() === '') {
+      setError('Escribe tu comisión por espumadora (puede ser 0)');
+      return;
+    }
+    if (comision > precio) {
+      setError('La comisión no puede ser mayor que el precio');
       return;
     }
     setGuardando(true);
@@ -262,9 +326,9 @@ const RegistrarVenta: React.FC<{
       fecha,
       hora: editando?.hora || horaLocalAhora(ahora),
       tipo: 'ENTRADA',
-      monto: cantidad * PRECIO_ESPUMA,
+      monto: totalVenta,
       operario: (op.nombres || op.nombre_completo || '').trim(),
-      concepto: armarConceptoEspuma(cantidad),
+      concepto: armarConceptoEspuma(cantidad, '', precio, comision),
       metodo_pago: metodo,
       foto_url: '',
       tiene_foto: false,
@@ -272,7 +336,9 @@ const RegistrarVenta: React.FC<{
       created_at: editando?.created_at || ahora.toISOString()
     };
     try {
-      onGuardado(await guardarMovimiento(mov));
+      const guardado = await guardarMovimiento(mov);
+      guardarUltimo(precio, comision);
+      onGuardado(guardado);
     } catch {
       setError('No se pudo guardar. Inténtalo otra vez.');
       setGuardando(false);
@@ -292,7 +358,7 @@ const RegistrarVenta: React.FC<{
             <h3 className="text-sm font-black text-[#F0F4F8] flex items-center gap-1.5">
               <ShoppingBag className="w-4 h-4 text-pink-400" /> {editando ? 'Corregir venta' : 'Venta de espumadoras'}
             </h3>
-            <p className="text-[11px] text-[#8A9BB0]">{etiqueta(fecha)} · S/ {PRECIO_ESPUMA} cada una</p>
+            <p className="text-[11px] text-[#8A9BB0]">{etiqueta(fecha)}</p>
           </div>
           <button type="button" onClick={onClose} className="text-[#8A9BB0] p-1 cursor-pointer" aria-label="Cerrar">
             <X className="w-5 h-5" />
@@ -323,6 +389,55 @@ const RegistrarVenta: React.FC<{
           </div>
         </div>
 
+        <div className="space-y-2">
+          <label className="text-[10px] font-black uppercase tracking-wide text-[#8A9BB0]">Precio de cada una</label>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {PRECIOS_RAPIDOS.map(p => (
+              <button key={p} type="button" onClick={() => setPrecioTxt(String(p))} className={pill(precio === p)}>
+                S/ {p}
+              </button>
+            ))}
+            <div className="flex items-center gap-1 rounded-full border border-[#2E3847] bg-[#111418] px-3 py-1">
+              <span className="text-xs font-black text-[#8A9BB0]">S/</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.5"
+                value={precioTxt}
+                onChange={e => setPrecioTxt(e.target.value)}
+                aria-label="Precio por espumadora"
+                className="w-16 bg-transparent text-sm font-black text-[#F0F4F8] outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wide text-[#8A9BB0]">Tu comisión por cada una</label>
+            <p className="text-[10px] text-[#5A6D82]">Lo que ganas tú por espumadora</p>
+          </div>
+          <div className="flex items-center gap-1 rounded-full border border-[#2E3847] bg-[#111418] px-3 py-1">
+            <span className="text-xs font-black text-[#8A9BB0]">S/</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.5"
+              value={comisionTxt}
+              onChange={e => setComisionTxt(e.target.value)}
+              aria-label="Comisión por espumadora"
+              className="w-14 bg-transparent text-sm font-black text-emerald-400 outline-none"
+            />
+          </div>
+        </div>
+
+        <p className="text-[11px] text-[#8A9BB0]">
+          {cantidad} × {sol(precio || 0)} = <b className="text-[#F0F4F8]">{soles(totalVenta)}</b> · tu comisión{' '}
+          <b className="text-emerald-400">{soles(cantidad * (comision || 0))}</b>
+        </p>
+
         <div className="flex gap-1.5">
           {METODOS.map(m => (
             <button key={m} type="button" onClick={() => setMetodo(m)} className={pill(metodo === m)}>
@@ -339,7 +454,7 @@ const RegistrarVenta: React.FC<{
           disabled={guardando}
           className="w-full h-12 rounded-xl bg-pink-500 disabled:opacity-60 text-slate-950 text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer"
         >
-          <Check className="w-4 h-4" /> {guardando ? 'Guardando…' : `${editando ? 'Guardar cambios' : 'Registrar'} · ${soles(cantidad * PRECIO_ESPUMA)}`}
+          <Check className="w-4 h-4" /> {guardando ? 'Guardando…' : `${editando ? 'Guardar cambios' : 'Registrar'} · ${soles(totalVenta)}`}
         </button>
       </div>
     </div>
