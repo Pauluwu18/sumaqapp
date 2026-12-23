@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { escucharCanal } from './realtimeHub';
 import { getMainSupabase } from './client';
-import { COLOR_IDA, COLOR_VUELTA, leerEtiquetaParada, nombreEtiquetaParada, type TipoParada } from '../../utils/paradas';
+import { colorEtiquetaParada, colorPorDefecto, leerEtiquetaParada, nombreEtiquetaParada, type TipoParada } from '../../utils/paradas';
 
 // =========================================================================
 // ETIQUETAS DE AGENDA (estilo WhatsApp Business)
@@ -50,7 +50,8 @@ const escribir = (k: string, v: unknown) => {
 const avisar = () => window.dispatchEvent(new Event(EVT));
 
 export const leerEtiquetasLocal = () => ({
-  catalogo: leer<Etiqueta[]>(LS_CAT, []),
+  // Los grupos de taxi se ven cada uno con su color (las etiquetas viejas tenían todas el mismo)
+  catalogo: leer<Etiqueta[]>(LS_CAT, []).map(e => ({ ...e, color: colorEtiquetaParada(e.nombre, e.color) })),
   asignaciones: leer<Asignaciones>(LS_ASIG, {})
 });
 
@@ -176,9 +177,23 @@ export const ponerParadaServicio = async (servicioId: string, tipo: TipoParada, 
     if (p?.tipo === tipo && et!.nombre.toLowerCase() !== deseada) await alternarEtiquetaServicio(servicioId, id);
   }
   if (!grupo) return;
-  const et = await asegurarEtiqueta(nombreEtiquetaParada(tipo, grupo), tipo === 'IDA' ? COLOR_IDA : COLOR_VUELTA);
+  const et = await asegurarEtiqueta(nombreEtiquetaParada(tipo, grupo), colorPorDefecto(grupo));
   if (!(leerEtiquetasLocal().asignaciones[servicioId] || []).includes(et.id)) await alternarEtiquetaServicio(servicioId, et.id);
 };
+
+/** Cambia el color de una etiqueta (por ejemplo, el de un grupo de taxi) */
+export const cambiarColorEtiqueta = async (id: string, color: string): Promise<void> => {
+  const { catalogo } = leerEtiquetasLocal();
+  escribir(LS_CAT, catalogo.map(e => (e.id === id ? { ...e, color } : e)));
+  avisar();
+  const supa = getMainSupabase();
+  if (!supa) return marcarSucio();
+  const { error } = await supa.from(T_CAT).update({ color }).eq('id', id);
+  if (error) marcarSucio();
+};
+
+/** Color con que se ve una etiqueta (los grupos de taxi tienen cada uno el suyo) */
+export const colorDeEtiqueta = (e: Pick<Etiqueta, 'nombre' | 'color'>): string => colorEtiquetaParada(e.nombre, e.color);
 
 // ---------------- Hook ----------------
 export const useEtiquetas = () => {

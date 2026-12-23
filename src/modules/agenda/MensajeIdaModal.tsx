@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Copy, Check, Send, Car, Home, Wand2, ChevronDown, ChevronUp, Eraser } from 'lucide-react';
 import type { Operario, ServicioAgenda } from '../../types';
 import { armarMensajeIda, armarMensajeVuelta } from '../../utils/mensajeIda';
-import { useEtiquetas, ponerParadaServicio } from '../../integrations/supabase-main/etiquetas';
+import { useEtiquetas, ponerParadaServicio, cambiarColorEtiqueta } from '../../integrations/supabase-main/etiquetas';
 import { ordenarOperarios } from '../../integrations/supabase-operators/operators';
 import {
-  MAX_POR_TAXI, SOLO, crearParadasDe, idasDesactualizadas, primeroPorOperario, ultimoPorOperario,
+  COLORES_GRUPO, MAX_POR_TAXI, SOLO, colorPorDefecto, crearParadasDe, nombreEtiquetaParada, idasDesactualizadas, primeroPorOperario, ultimoPorOperario,
   vueltasDesactualizadas, type TipoParada
 } from '../../utils/paradas';
 import { claveOperario } from '../../utils/taxiServicio';
@@ -99,6 +99,16 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
     const max = usados.reduce((m, t) => Math.max(m, numTaxi(t)), 0);
     return [...usados, `TAXI ${max + 1}`];
   }, [ocupacion]);
+
+  // Color de cada grupo (el de su etiqueta; se cambia tocando el punto de color del grupo)
+  const [paleta, setPaleta] = useState<string | null>(null);
+  const etiquetaDe = (grupo: string) => catalogo.find(e => e.nombre.toLowerCase() === nombreEtiquetaParada(tipo, grupo).toLowerCase());
+  const colorDe = (grupo: string) => etiquetaDe(grupo)?.color || colorPorDefecto(grupo);
+  const elegirColor = async (grupo: string, color: string) => {
+    setPaleta(null);
+    const et = etiquetaDe(grupo);
+    if (et) await cambiarColorEtiqueta(et.id, color);
+  };
 
   const nombre = (o: Operario) => claveOperario(o.nombres || o.nombre_completo || '');
   const sinElegir = tarjetas.filter(t => !grupoDe(t.servicio.id));
@@ -235,16 +245,35 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
             <div className="space-y-3">
               {[
                 ...[...ocupacion.keys()].sort((a, b) => numTaxi(a) - numTaxi(b)).map(tx => ({
-                  clave: tx, titulo: `🚖 ${tx.replace('TAXI', 'Grupo')} · ${ocupacion.get(tx)}/${MAX_POR_TAXI} personas`, lista: tarjetas.filter(t => grupoDe(t.servicio.id) === tx), color: colorTipo
+                  clave: tx, grupo: tx, titulo: `🚖 ${tx.replace('TAXI', 'Grupo')} · ${ocupacion.get(tx)}/${MAX_POR_TAXI} personas`, lista: tarjetas.filter(t => grupoDe(t.servicio.id) === tx), color: colorTipo
                 })),
                 // Cada uno que va solo es su propia parada (no se juntan)
                 ...tarjetas.filter(t => grupoDe(t.servicio.id) === SOLO).map(t => ({
-                  clave: `${SOLO}-${t.servicio.id}`, titulo: `🚶🏻 Solo (taxi de 1) · ${t.operarios.map(nombre).join(' y ')}`, lista: [t], color: 'text-[#8A9BB0]'
+                  clave: `${SOLO}-${t.servicio.id}`, grupo: SOLO, titulo: `🚶🏻 Solo (taxi de 1) · ${t.operarios.map(nombre).join(' y ')}`, lista: [t], color: 'text-[#8A9BB0]'
                 })),
-                { clave: '', titulo: `Sin taxi todavía (${sinElegir.length})`, lista: sinElegir, color: 'text-amber-300' }
+                { clave: '', grupo: '', titulo: `Sin taxi todavía (${sinElegir.length})`, lista: sinElegir, color: 'text-amber-300' }
               ].filter(g => g.lista.length).map(g => (
                 <div key={g.clave || 'sin'} className="space-y-1.5">
-                  <p className={`text-[11px] font-black ${g.color}`}>{g.titulo}</p>
+                  <div className="flex items-center gap-2">
+                    {g.grupo && (
+                      <button
+                        type="button"
+                        onClick={() => setPaleta(p => (p === g.grupo ? null : g.grupo))}
+                        className="w-4 h-4 rounded-full shrink-0 ring-2 ring-[#2E3847] cursor-pointer"
+                        style={{ background: colorDe(g.grupo) }}
+                        title="Cambiar el color del grupo"
+                        aria-label={`Color de ${g.titulo}`}
+                      />
+                    )}
+                    <p className={`text-[11px] font-black ${g.color}`} style={g.grupo ? { color: colorDe(g.grupo) } : undefined}>{g.titulo}</p>
+                  </div>
+                  {g.grupo && paleta === g.grupo && (
+                    <div className="flex flex-wrap gap-1.5 p-2 rounded-xl bg-[#181D22] border border-[#2E3847]">
+                      {[...COLORES_GRUPO, '#9CA3AF', '#FACC15', '#E06BF5', '#8D6E4C'].map(c => (
+                        <button key={c} type="button" onClick={() => elegirColor(g.grupo, c)} className={`w-6 h-6 rounded-full cursor-pointer ${colorDe(g.grupo).toUpperCase() === c.toUpperCase() ? 'ring-2 ring-offset-2 ring-offset-[#181D22] ring-[#F0F4F8]' : ''}`} style={{ background: c }} aria-label={`Color ${c}`} />
+                      ))}
+                    </div>
+                  )}
                   {g.lista.map(t => {
                 const elegido = grupoDe(t.servicio.id);
                 return (
@@ -257,7 +286,8 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
                       <button
                         type="button"
                         onClick={() => elegir(t, SOLO)}
-                        className={`px-3 py-2 rounded-lg border text-xs font-black cursor-pointer ${elegido === SOLO ? 'bg-[#00CED1] border-[#00CED1] text-slate-950' : 'bg-[#181D22] border-[#2E3847] text-[#C9D4E0]'}`}
+                        className={`px-3 py-2 rounded-lg border text-xs font-black cursor-pointer ${elegido === SOLO ? 'text-slate-950' : 'bg-[#181D22] border-[#2E3847] text-[#C9D4E0]'}`}
+                        style={elegido === SOLO ? { background: colorDe(SOLO), borderColor: colorDe(SOLO) } : undefined}
                       >
                         🚶🏻 Solo
                       </button>
@@ -272,9 +302,10 @@ export const MensajeIdaModal: React.FC<Props> = ({ fecha, servicios, operarios, 
                             type="button"
                             disabled={lleno}
                             onClick={() => elegir(t, tx)}
+                            style={activo ? { background: colorDe(tx), borderColor: colorDe(tx) } : !lleno && !nuevo ? { borderColor: `${colorDe(tx)}88`, color: colorDe(tx) } : undefined}
                             className={`px-3 py-2 rounded-lg border text-xs font-black flex items-center gap-1 ${
                               activo
-                                ? 'bg-[#00CED1] border-[#00CED1] text-slate-950 cursor-pointer'
+                                ? 'text-slate-950 cursor-pointer'
                                 : lleno
                                   ? 'bg-[#13171C] border-[#252D38] text-[#4A5A70] cursor-not-allowed'
                                   : nuevo

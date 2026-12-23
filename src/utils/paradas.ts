@@ -168,3 +168,25 @@ export const nombreVisibleEtiqueta = (nombre: string): string => {
   if (!p) return nombre;
   return `${p.grupo === SOLO ? '🚶🏻' : '🚖'} ${p.tipo} ${p.grupo === SOLO ? 'SOLO' : p.grupo.replace('TAXI', 'GRUPO')}`;
 };
+
+/** Colores de cada grupo de taxi (Grupo 1, 2, 3…); se pueden cambiar en la pantalla Taxis */
+export const COLORES_GRUPO = ['#FFB62E', '#22D3EE', '#B197FC', '#FF3B7A', '#25D366', '#FF7043', '#0A84FF', '#E53935', '#C6D152', '#14B8A6'];
+export const COLOR_SOLO = '#9CA3AF';
+
+/** Color por defecto de un grupo: "TAXI 3" → el 3er color; "SOLO" → gris */
+export const colorPorDefecto = (grupo: string): string => {
+  if (grupo === SOLO) return COLOR_SOLO;
+  const n = Number(grupo.replace(/\D/g, '')) || 1;
+  return COLORES_GRUPO[(n - 1) % COLORES_GRUPO.length];
+};
+
+/**
+ * Color con que se muestra una etiqueta de parada: el elegido a mano, o el del grupo
+ * (las etiquetas viejas tenían todas el mismo amarillo/morado: esas toman el color del grupo).
+ */
+export const colorEtiquetaParada = (nombre: string, color: string): string => {
+  const p = leerEtiquetaParada(nombre);
+  if (!p) return color;
+  const viejo = color.toUpperCase() === (p.tipo === 'IDA' ? COLOR_IDA : COLOR_VUELTA).toUpperCase();
+  return viejo && !(p.tipo === 'IDA' && p.grupo === 'TAXI 1') ? colorPorDefecto(p.grupo) : color;
+};

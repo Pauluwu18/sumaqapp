@@ -12,7 +12,7 @@ import {
 import { ESTADO_INFO, siguienteEstado, aplicarEstado, type AlertaServicio } from '../../utils/estadoAgenda';
 import { formatMontoSoles } from '../../utils/businessRules';
 import { ponerParadaServicio, type Etiqueta } from '../../integrations/supabase-main/etiquetas';
-import { leerEtiquetaParada, nombreVisibleEtiqueta, quienesVanA, SOLO } from '../../utils/paradas';
+import { colorPorDefecto, leerEtiquetaParada, nombreVisibleEtiqueta, quienesVanA, SOLO } from '../../utils/paradas';
 
 interface AgendaTableRowProps {
   servicio: ServicioAgenda;
@@ -77,6 +77,9 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   const esPrimero = quienesVanA(servicio, serviciosDelDia).length > 0;
   const movilidadActual = idaActual || servicio.van_nombre || (servicio.es_taxi ? 'TAXI 1' : 'Sin movilidad');
   /** "TAXI 2" → "🚖 GRUPO 2"; "SOLO" → "🚶🏻 SOLO" */
+  // Color del grupo (cada grupo de taxi tiene el suyo)
+  const etiquetaIda = etiquetas.find(e => leerEtiquetaParada(e.nombre)?.tipo === 'IDA');
+  const colorGrupo = etiquetaIda?.color || (/^(SOLO|TAXI\s*\d+)$/i.test(movilidadActual) ? colorPorDefecto(movilidadActual.toUpperCase()) : undefined);
   const etiquetaMovilidad = (v: string) =>
     /^SOLO$/i.test(v) ? '🚶🏻 SOLO' : /^TAXI\s*\d+$/i.test(v) ? `🚖 GRUPO ${v.replace(/\D/g, '')}` : v;
 
@@ -233,7 +236,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
                 {(() => { const o = (servicio.operarios && servicio.operarios[0]) || operariosDisponibles.find(x => x.id === operarioActualId); return o ? (o.nombres || o.nombre_completo || '').split(' ')[0] : 'Sin asignar'; })()}
               </span>
               <span className="text-[#4A5A70]">·</span>
-              <span className="font-bold uppercase text-amber-300/90">{etiquetaMovilidad(movilidadActual)}</span>
+              <span className="font-bold uppercase text-amber-300/90" style={colorGrupo ? { color: colorGrupo } : undefined}>{etiquetaMovilidad(movilidadActual)}</span>
               {taxi > 0 && <span className="font-black text-amber-400" title="Taxi registrado en Caja">🚕{formatMontoSoles(taxi).replace(/\.00$/, '')}</span>}
             </span>
           </div>
@@ -382,6 +385,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               value={movilidadActual}
               onChange={(e) => handleMovilidadChange(e.target.value)}
               className="h-10 sm:h-8 pl-2.5 pr-6 text-xs font-black uppercase rounded-xl border border-amber-600/80 bg-amber-950/40 text-amber-300 hover:bg-amber-900/40 focus:outline-none appearance-none cursor-pointer"
+              style={colorGrupo ? { color: colorGrupo, borderColor: `${colorGrupo}cc`, background: `${colorGrupo}22` } : undefined}
             >
               <optgroup label="Taxi (grupo o solo)" className="bg-[#181D22] text-[#8A9BB0]">
                 <option value="SOLO" className="bg-[#181D22] text-[#F0F4F8]">🚶🏻 SOLO</option>
