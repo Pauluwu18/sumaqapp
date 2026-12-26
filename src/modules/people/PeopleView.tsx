@@ -19,9 +19,11 @@ import {
 import { formatMontoSoles } from '../../utils/businessRules';
 import { AsistenciaView } from '../asistencia/AsistenciaView';
 
+// 24 colores bien distintos entre sí (para que cada operario tenga el suyo en el mapa y el tablero)
 const COLORES = [
-  '#00CED1', '#0284c7', '#0d9488', '#f59e0b', 
-  '#8b5cf6', '#ec4899', '#ef4444', '#10b981'
+  '#00CED1', '#0284c7', '#0d9488', '#f59e0b', '#8b5cf6', '#ec4899', '#ef4444', '#10b981',
+  '#FACC15', '#F97316', '#84CC16', '#22D3EE', '#6366F1', '#D946EF', '#F43F5E', '#14B8A6',
+  '#A16207', '#7C3AED', '#BE123C', '#15803D', '#E879F9', '#FDA4AF', '#94A3B8', '#FFFFFF'
 ];
 
 export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes' | 'vans' | 'asistencia' }> = ({ subtabInicial = 'colaboradores' }) => {
@@ -798,17 +800,30 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
               {/* Color distintivo */}
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-[#8A9BB0] block">Color de identificación</label>
-                <div className="flex gap-2">
-                  {COLORES.map(c => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setColor(c)}
-                      className={`w-7 h-7 rounded-full transition ${color === c ? 'ring-2 ring-offset-2 ring-[#00CED1] scale-110' : 'opacity-70'}`}
-                      style={{ backgroundColor: c }}
-                    />
-                  ))}
+                <div className="flex flex-wrap gap-2">
+                  {COLORES.map(c => {
+                    // Quién ya usa este color (para no repetir)
+                    const usadoPor = personas.find(p => p.id !== editando?.id && (p.color || '').toLowerCase() === c.toLowerCase());
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setColor(c)}
+                        title={usadoPor ? `Ya lo usa ${usadoPor.nombres || usadoPor.nombre_completo}` : 'Libre'}
+                        aria-label={`Color ${c}${usadoPor ? ' (en uso)' : ''}`}
+                        className={`relative w-7 h-7 rounded-full transition ${color === c ? 'ring-2 ring-offset-2 ring-[#00CED1] scale-110' : usadoPor ? 'opacity-30' : 'opacity-80'}`}
+                        style={{ backgroundColor: c }}
+                      >
+                        {usadoPor && color !== c && <span className="absolute inset-0 flex items-center justify-center text-[9px] font-black text-black/70">{(usadoPor.nombres || usadoPor.nombre_completo || '?').charAt(0)}</span>}
+                      </button>
+                    );
+                  })}
+                  <label className="relative w-7 h-7 rounded-full border-2 border-dashed border-[#4A5A70] flex items-center justify-center text-[#8A9BB0] text-sm font-black cursor-pointer" title="Otro color">
+                    +
+                    <input type="color" value={color} onChange={e => setColor(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" aria-label="Elegir otro color" />
+                  </label>
                 </div>
+                <p className="text-[10px] text-[#4A5A70]">Los colores apagados ya los usa otro operario (con su inicial). "+" para elegir cualquier otro.</p>
               </div>
 
               {/* Botón de eliminar si está editando */}

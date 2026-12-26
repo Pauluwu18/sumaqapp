@@ -22,7 +22,7 @@ interface Props {
 }
 
 const SIN_ASIGNAR = '__sin__';
-const PALETA = ['#00CED1', '#f59e0b', '#8b5cf6', '#ec4899', '#10b981', '#ef4444', '#0284c7', '#84cc16'];
+const PALETA = ['#00CED1', '#f59e0b', '#8b5cf6', '#ec4899', '#10b981', '#ef4444', '#0284c7', '#84cc16', '#FACC15', '#F97316', '#22D3EE', '#6366F1', '#D946EF', '#F43F5E', '#14B8A6', '#7C3AED'];
 const GRIS = '#6B7A8F';
 
 const minutosDeHora = (h?: string): number => {
@@ -197,13 +197,24 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
     }
     visibles.forEach(p => {
       const sel = elegido === p.s.id;
-      const icono = L.divIcon({
-        className: '',
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
-        html: `<div style="width:32px;height:32px;border-radius:50%;background:${p.color};color:#0A0E11;font:900 13px sans-serif;display:flex;align-items:center;justify-content:center;border:${p.exacta ? '3px solid #fff' : '3px dashed #fff'};opacity:${p.exacta ? 1 : 0.8};box-shadow:0 2px 8px rgba(0,0,0,.6);${sel ? 'transform:scale(1.35);' : ''}">${p.op === SIN_ASIGNAR ? '•' : p.n}</div>`
-      });
-      L.marker([p.lat, p.lng], { icon: icono, title: esc(p.s.cliente_nombre) })
+      const borde = p.exacta ? '3px solid #fff' : '3px dashed #fff';
+      // El 1er servicio de cada operario lleva su nombre ("1 SAID"), para ubicar rápido de quién es la ruta
+      const primero = p.op !== SIN_ASIGNAR && p.n === 1;
+      const nombre = primero ? esc(nombreOp(operarios.find(o => o.id === p.op)).split(' ')[0].toUpperCase()) : '';
+      const icono = primero
+        ? L.divIcon({
+            className: '',
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+            html: `<div style="position:absolute;left:0;top:0;transform:translate(-16px,-50%)${sel ? ' scale(1.25)' : ''};transform-origin:16px 50%;display:flex;align-items:center;gap:5px;height:32px;padding:0 10px 0 3px;border-radius:16px;background:${p.color};color:#0A0E11;font:900 12px sans-serif;white-space:nowrap;border:${borde};opacity:${p.exacta ? 1 : 0.85};box-shadow:0 2px 8px rgba(0,0,0,.6)"><span style="width:20px;height:20px;border-radius:50%;background:#0A0E11;color:${p.color};display:flex;align-items:center;justify-content:center;font-size:11px">1</span>${nombre}</div>`
+          })
+        : L.divIcon({
+            className: '',
+            iconSize: [32, 32],
+            iconAnchor: [16, 16],
+            html: `<div style="width:32px;height:32px;border-radius:50%;background:${p.color};color:#0A0E11;font:900 13px sans-serif;display:flex;align-items:center;justify-content:center;border:${borde};opacity:${p.exacta ? 1 : 0.8};box-shadow:0 2px 8px rgba(0,0,0,.6);${sel ? 'transform:scale(1.35);' : ''}">${p.op === SIN_ASIGNAR ? '•' : p.n}</div>`
+          });
+      L.marker([p.lat, p.lng], { icon: icono, title: esc(p.s.cliente_nombre), zIndexOffset: primero ? 500 : 0 })
         .on('click', () => setElegido(p.s.id))
         .addTo(g);
     });
