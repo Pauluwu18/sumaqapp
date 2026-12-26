@@ -502,6 +502,51 @@ export const fetchServiciosEnRango = async (desde: string, hasta: string): Promi
 };
 
 // =========================================================================
+// CUÁNTAS VECES AGENDÓ CADA CLIENTE (por celular, sin contar cancelados)
+// =========================================================================
+const LS_CONTEO = 'sumaq_conteo_clientes';
+export const telClave = (t?: string) => (t || '').replace(/\D/g, '').slice(-9);
+
+const contarPorTelefono = (filas: { telefono?: string; estado?: string }[]) => {
+  const m: Record<string, number> = {};
+  for (const f of filas) {
+    const k = telClave(f.telefono);
+    if (k.length >= 7 && f.estado !== 'CANCELADO') m[k] = (m[k] || 0) + 1;
+  }
+  return m;
+};
+
+/** Lo último que se contó; si nunca se contó, lo que hay guardado en este equipo */
+export const getConteoServiciosCacheado = (): Record<string, number> => {
+  try {
+    const c = JSON.parse(localStorage.getItem(LS_CONTEO) || '{}') || {};
+    return Object.keys(c).length ? c : contarPorTelefono(getLocalServices());
+  } catch { return {}; }
+};
+
+export const fetchConteoServiciosPorCliente = async (): Promise<Record<string, number>> => {
+  const contar = contarPorTelefono;
+  const supa = getMainSupabase();
+  if (supa) {
+    try {
+      const filas: { telefono?: string; estado?: string }[] = [];
+      for (let desde = 0; desde < 100000; desde += 1000) {
+        const { data, error } = await supa.from('servicios_agenda').select('telefono,estado').range(desde, desde + 999);
+        if (error) throw error;
+        filas.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      const m = contar(filas);
+      localStorage.setItem(LS_CONTEO, JSON.stringify(m));
+      return m;
+    } catch (e) {
+      console.warn('No se pudo contar servicios por cliente:', e);
+    }
+  }
+  return getConteoServiciosCacheado();
+};
+
+// =========================================================================
 // BÚSQUEDA DE CLIENTE POR TELÉFONO
 // =========================================================================
 export const buscarClientePorTelefono = async (telefono: string): Promise<Cliente | null> => {

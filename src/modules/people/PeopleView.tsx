@@ -12,6 +12,9 @@ import {
   deleteVanFromFlota,
   fetchClientes,
   getClientesCacheados,
+  getConteoServiciosCacheado,
+  fetchConteoServiciosPorCliente,
+  telClave,
   saveCliente,
   deleteCliente,
   DISTRITOS_LIMA
@@ -53,6 +56,13 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
   const [clientes, setClientes] = useState<Cliente[]>(() => getClientesCacheados());
   const [cargandoClientes, setCargandoClientes] = useState<boolean>(false);
   const [busquedaCliente, setBusquedaCliente] = useState<string>('');
+  // Veces que agendó cada cliente (por celular)
+  const [conteo, setConteo] = useState<Record<string, number>>(() => getConteoServiciosCacheado());
+  const [ordenClientes, setOrdenClientes] = useState<'nombre' | 'servicios'>('nombre');
+  useEffect(() => {
+    if (subtab === 'clientes') fetchConteoServiciosPorCliente().then(setConteo);
+  }, [subtab]);
+  const vecesDe = (c: Cliente) => conteo[telClave(c.telefono)] || 0;
   const [mostrarModalCliente, setMostrarModalCliente] = useState<boolean>(false);
   const [editandoCliente, setEditandoCliente] = useState<Cliente | null>(null);
   const [nombreClienteInput, setNombreClienteInput] = useState<string>('');
@@ -241,6 +251,7 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
       (c.direccion && c.direccion.toLowerCase().includes(term))
     );
   });
+  if (ordenClientes === 'servicios') clientesFiltrados.sort((a, b) => vecesDe(b) - vecesDe(a));
 
   // ---------------- Vans handlers ----------------
   const handleGuardarVan = (e: React.FormEvent) => {
@@ -507,6 +518,21 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
               )}
             </div>
 
+            {/* Orden: por nombre o por los que más agendaron */}
+            <div className="flex items-center gap-1.5 text-[11px] font-bold">
+              <span className="text-[#8A9BB0]">Ordenar:</span>
+              {([['nombre', 'A – Z'], ['servicios', '⭐ Más servicios']] as const).map(([k, t]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setOrdenClientes(k)}
+                  className={`px-2.5 py-1 rounded-lg border cursor-pointer ${ordenClientes === k ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#181D22] border-[#252D38] text-[#8A9BB0]'}`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+
             {cargandoClientes ? (
               <div className="py-20 text-center text-xs text-[#8A9BB0]">Cargando directorio de clientes...</div>
             ) : clientesFiltrados.length === 0 ? (
@@ -541,6 +567,13 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
                         </h4>
 
                         <div className="flex items-center gap-1.5 text-xs text-[#8A9BB0] flex-wrap">
+                          {/* Veces que agendó (sin contar cancelados) */}
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-black border ${vecesDe(c) >= 3 ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : vecesDe(c) > 0 ? 'bg-[#00CED1]/10 border-[#00CED1]/30 text-[#00CED1]' : 'bg-[#13171C] border-[#252D38] text-[#4A5A70]'}`}
+                            title="Veces que agendó un servicio"
+                          >
+                            {vecesDe(c) >= 3 ? '⭐ ' : ''}{vecesDe(c)} {vecesDe(c) === 1 ? 'servicio' : 'servicios'}
+                          </span>
                           {c.distrito && (
                             <span className="font-bold text-emerald-400 flex items-center gap-1">
                               <MapPin className="w-3 h-3 shrink-0" />
