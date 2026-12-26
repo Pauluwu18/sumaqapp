@@ -16,7 +16,7 @@ import { paradasPendientes } from './utils/paradas';
 import { getServiciosCacheadosPorFecha } from './integrations/supabase-main/services';
 import { revalidarSesion } from './integrations/supabase-main/perfiles';
 import { LoginView } from './modules/auth/LoginView';
-import { ServicioAgenda } from './types';
+import { ServicioAgenda, TurnoLibre } from './types';
 import { ProShell } from './pro/ProShell';
 import { leerModoPro, guardarModoPro } from './pro/proMode';
 import { useEsEscritorio } from './utils/useMediaQuery';
@@ -25,6 +25,7 @@ import { sincronizarConfig } from './integrations/supabase-main/config';
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('agenda');
   const [borrador, setBorrador] = useState<BorradorAgenda | null>(null); // datos de Agenda rápida
+  const [turnoLibre, setTurnoLibre] = useState<TurnoLibre | null>(null); // turno vacío tocado en el tablero
   const [sharingService, setSharingService] = useState<ServicioAgenda | null>(null);
   const [editingService, setEditingService] = useState<ServicioAgenda | null>(null);
   // Después de agendar: elegir taxi de IDA (1er turno) y cómo vuelve (último servicio del operario)
@@ -65,7 +66,7 @@ export default function App() {
   const proActivo = Boolean(currentUser) && proMode && esEscritorio && puedeUsarPro;
 
   useEffect(() => {
-    if (activeTab !== 'crear') setBorrador(null);
+    if (activeTab !== 'crear') { setBorrador(null); setTurnoLibre(null); }
   }, [activeTab]);
 
   useEffect(() => {
@@ -256,6 +257,7 @@ export default function App() {
               key={refreshKey}
               onNewService={() => setActiveTab('crear')}
               onAgendaRapida={(b) => { setBorrador(b); setActiveTab('crear'); }}
+              onAgendarTurno={(t) => { setTurnoLibre(t); setActiveTab('crear'); }}
               onShareService={(svc) => setSharingService(svc)}
               onEditService={(svc) => setEditingService(svc)}
             />
@@ -268,6 +270,7 @@ export default function App() {
           {activeTab === 'crear' && (
             <CreateServiceView
               borrador={borrador}
+              turnoLibre={turnoLibre}
               onSuccess={handleCreateSuccess}
               onCancel={() => setActiveTab('agenda')}
             />

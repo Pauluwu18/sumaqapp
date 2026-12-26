@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { 
-  TurnoHorario, MetodoPago, ItemServicio, 
+  TurnoHorario, TurnoLibre, MetodoPago, ItemServicio, 
   Empresa, CanalOrigen, CategoriaCatalogo, Operario, Vehiculo, ServicioAgenda 
 } from '../../types';
 import { 
@@ -44,12 +44,15 @@ interface CreateServiceViewProps {
   onCancel: () => void;
   /** Datos ya rellenados desde Agenda rápida */
   borrador?: BorradorAgenda | null;
+  /** Turno vacío elegido en el tablero: día, turno y operario ya puestos */
+  turnoLibre?: TurnoLibre | null;
 }
 
 export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   onSuccess,
   onCancel,
-  borrador
+  borrador,
+  turnoLibre
 }) => {
   const catalogo = useMemo(() => getCatalogoPersonalizado(), []);
   const primerCat = catalogo[0] || CATALOGO_DEFAULT[0];
@@ -95,10 +98,10 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 1. Programación
-  const [fecha, setFecha] = useState<string>(borrador?.fecha || getTodayKey());
-  const [horario, setHorario] = useState<TurnoHorario>(desdePlantilla?.horario || '1er turno');
+  const [fecha, setFecha] = useState<string>(borrador?.fecha || turnoLibre?.fecha || getTodayKey());
+  const [horario, setHorario] = useState<TurnoHorario>(desdePlantilla?.horario || turnoLibre?.horario || '1er turno');
   const [horaEstimada, setHoraEstimada] = useState<string>(
-    () => desdePlantilla?.hora || HORAS_POR_TURNO[desdePlantilla?.horario || '1er turno'][0]
+    () => desdePlantilla?.hora || HORAS_POR_TURNO[desdePlantilla?.horario || turnoLibre?.horario || '1er turno'][0]
   );
 
   // 2. Cliente
@@ -135,7 +138,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
 
   // 6. Personal (Segundo Supabase) & Flota
   const [operariosDisponibles, setOperariosDisponibles] = useState<Operario[]>([]);
-  const [operariosSeleccionados, setOperariosSeleccionados] = useState<string[]>([]);
+  const [operariosSeleccionados, setOperariosSeleccionados] = useState<string[]>(turnoLibre ? [turnoLibre.operarioId] : []);
   const [esTaxi, setEsTaxi] = useState<boolean>(true);
   const [movilidad, setMovilidad] = useState<string>('TAXI 1');
   const [vans, setVans] = useState<Vehiculo[]>(() => getVansPersonalizadas());

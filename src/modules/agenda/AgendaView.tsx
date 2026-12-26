@@ -5,7 +5,7 @@ import {
   Sun, Sunset, Clock, Zap, MapPin, LayoutGrid, Map as MapaIcono, Car as TaxiIcono,
   X
 } from 'lucide-react';
-import { ServicioAgenda, Operario, Vehiculo, TurnoHorario } from '../../types';
+import { ServicioAgenda, Operario, Vehiculo, TurnoHorario, TurnoLibre } from '../../types';
 import { 
   fetchServiciosPorFecha, 
   getServiciosCacheadosPorFecha,
@@ -38,6 +38,8 @@ interface AgendaViewProps {
   onNewService: () => void;
   /** Agenda rápida: abre el formulario con los datos que llenó el cliente */
   onAgendaRapida?: (b: BorradorAgenda) => void;
+  /** Turno vacío del tablero: abre el formulario con día, turno y operario puestos */
+  onAgendarTurno?: (t: TurnoLibre) => void;
   onShareService: (svc: ServicioAgenda) => void;
   onEditService: (svc: ServicioAgenda) => void;
 }
@@ -45,6 +47,7 @@ interface AgendaViewProps {
 export const AgendaView: React.FC<AgendaViewProps> = ({
   onNewService,
   onAgendaRapida,
+  onAgendarTurno,
   onShareService,
   onEditService
 }) => {
@@ -673,6 +676,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           operarios={operarios}
           onCambiarDia={cambiarDia}
           onVer={svc => setViendo(svc)}
+          onAgendar={onAgendarTurno && ((operarioId, horario) => onAgendarTurno({ fecha, horario, operarioId }))}
           taxis={taxis}
           onClose={() => setTablero(false)}
         />

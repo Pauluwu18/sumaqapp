@@ -1,4 +1,11 @@
 export type TurnoHorario = '1er turno' | '2do turno' | '3er turno' | '4to turno' | '5to turno';
+
+/** Turno disponible de un operario (para agendar desde el tablero) */
+export interface TurnoLibre {
+  fecha: string;
+  horario: TurnoHorario;
+  operarioId: string;
+}
 export type EstadoServicio = 'PENDIENTE' | 'EN_CAMINO' | 'COMPLETADO' | 'CANCELADO';
 /** 'Yape / Plin' queda solo para servicios antiguos; ahora Yape y Plin van por separado */
 export type MetodoPago = 'Yape' | 'Plin' | 'Efectivo' | 'Transferencia' | 'Tarjeta' | 'Yape / Plin';

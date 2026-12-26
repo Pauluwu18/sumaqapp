@@ -1,17 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, ChevronLeft, ChevronRight, Move, UserX } from 'lucide-react';
-import type { Operario, ServicioAgenda } from '../../types';
+import { X, Plus, ChevronLeft, ChevronRight, Move, UserX } from 'lucide-react';
+import type { Operario, ServicioAgenda, TurnoHorario } from '../../types';
 import { updateServicioOperario } from '../../integrations/supabase-main/services';
 import { ordenarOperarios } from '../../integrations/supabase-operators/operators';
 import { calcularAlertas, ESTADO_INFO, siguienteEstado, aplicarEstado } from '../../utils/estadoAgenda';
 import type { EstadoServicio } from '../../types';
-import { ordenTurno, formatMontoSoles, getTodayKey } from '../../utils/businessRules';
+import { ordenTurno, formatMontoSoles, getTodayKey, TURNOS, HORA_TURNO } from '../../utils/businessRules';
 
 // =========================================================================
 // MODO TABLERO: un tablero por operario con su ruta del día.
-// Mantén pulsado un servicio y arrástralo: a otro tablero para reasignarlo, o dentro del
-// mismo tablero para cambiar su orden. El orden es solo visual (no cambia nada del servicio)
-// y se guarda en este celular.
+// Cada tablero tiene un lugar fijo por turno: el turno sin servicio se ve vacío (disponible).
+// Mantén pulsado un servicio y arrástralo a otro tablero para reasignarlo: cae en su mismo turno.
+// Si hay varios en un turno se pueden ordenar entre ellos. El orden es solo visual (no cambia
+// nada del servicio) y se guarda en este celular.
 // =========================================================================
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
   operarios: Operario[];
   onCambiarDia: (offset: number) => void;
   onVer: (s: ServicioAgenda) => void;
+  /** Tocar un turno vacío: agendar con ese operario y turno ya puestos */
+  onAgendar?: (operarioId: string, turno: TurnoHorario) => void;
   /** Taxi registrado en Caja por servicio */
   taxis?: Record<string, number>;
   onClose: () => void;
@@ -90,10 +93,10 @@ interface Arrastre {
   x: number;
   y: number;
   sobre: string | null; // tablero bajo el dedo
-  indice: number; // lugar donde quedaría dentro de ese tablero
+  indice: number; // lugar donde quedaría dentro de su turno (o de la fila "Sin asignar")
 }
 
-export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios, onCambiarDia, onVer, taxis = {}, onClose }) => {
+export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios, onCambiarDia, onVer, onAgendar, taxis = {}, onClose }) => {
   // Cambios hechos aquí se ven al instante (la agenda se refresca sola después)
   const [reasignados, setReasignados] = useState<Record<string, string>>({});
   const [estados, setEstados] = useState<Record<string, EstadoServicio>>({});
@@ -139,7 +142,10 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     }
     for (const [clave, lista] of mapa) {
       lista.sort((a, z) => ordenTurno(a.horario) - ordenTurno(z.horario) || minutosDeHora(a.hora_estimada) - minutosDeHora(z.hora_estimada));
-      mapa.set(clave, aplicarOrdenManual(lista, orden[clave]));
+      // En los tableros el orden a mano solo vale dentro de cada turno
+      mapa.set(clave, clave === SIN_ASIGNAR
+        ? aplicarOrdenManual(lista, orden[clave])
+        : TURNOS.flatMap((_, i) => aplicarOrdenManual(lista.filter(s => ordenTurno(s.horario) === i), orden[clave])));
     }
     return mapa;
   }, [activos, operarios, reasignados, orden]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -177,12 +183,13 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   const tableroEn = (x: number, y: number): string | null =>
     (document.elementFromPoint(x, y)?.closest('[data-tablero]') as HTMLElement | null)?.dataset.tablero || null;
 
-  // Lugar dentro del tablero según la altura del dedo (antes de la primera tarjeta cuyo centro queda abajo)
-  const indiceEn = (clave: string | null, x: number, y: number, arrastrado: string): number => {
+  // Lugar según la altura del dedo, entre los servicios de su mismo turno (antes de la primera tarjeta cuyo centro queda abajo)
+  const indiceEn = (clave: string | null, x: number, y: number, servicio: ServicioAgenda): number => {
     if (!clave) return 0;
     const caja = document.querySelector(`[data-tablero="${clave}"]`);
-    const tarjetas = [...(caja?.querySelectorAll<HTMLElement>('[data-sid]') || [])].filter(t => t.dataset.sid !== arrastrado);
     const enFila = clave === SIN_ASIGNAR;
+    const donde = enFila ? '[data-sid]' : `[data-turno="${ordenTurno(servicio.horario)}"] [data-sid]`;
+    const tarjetas = [...(caja?.querySelectorAll<HTMLElement>(donde) || [])].filter(t => t.dataset.sid !== servicio.id);
     const k = tarjetas.findIndex(t => {
       const r = t.getBoundingClientRect();
       return enFila ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
@@ -194,7 +201,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     const a = arrastreRef.current;
     if (!a) return;
     const sobre = tableroEn(x, y);
-    const nuevo = { ...a, x, y, sobre, indice: indiceEn(sobre, x, y, a.servicio.id) };
+    const nuevo = { ...a, x, y, sobre, indice: indiceEn(sobre, x, y, a.servicio) };
     arrastreRef.current = nuevo;
     setArrastre(nuevo);
     // Desplazar la vista si el dedo llega al borde de arriba o de abajo
@@ -213,10 +220,13 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     ultimoSoltar.current = Date.now();
     if (!a || !a.sobre) return;
     // Orden visual del tablero donde se soltó (solo en este celular, no cambia el servicio)
-    const idsDestino = (porTableroRef.current.get(a.sobre) || []).map(x => x.id).filter(id => id !== a.servicio.id);
+    const idsDestino = (porTableroRef.current.get(a.sobre) || [])
+      .filter(x => x.id !== a.servicio.id && (a.sobre === SIN_ASIGNAR || ordenTurno(x.horario) === ordenTurno(a.servicio.horario)))
+      .map(x => x.id);
     idsDestino.splice(Math.min(a.indice, idsDestino.length), 0, a.servicio.id);
     setOrden(o => {
-      const n = { ...o, [a.sobre!]: idsDestino };
+      const otros = (o[a.sobre!] || []).filter(id => !idsDestino.includes(id)); // orden ya elegido en los demás turnos
+      const n = { ...o, [a.sobre!]: [...otros, ...idsDestino] };
       guardarOrden(fecha, n);
       return n;
     });
@@ -272,7 +282,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const tarjeta = (s: ServicioAgenda, i: number) => {
+  const tarjeta = (s: ServicioAgenda, numero: number) => {
     const levantada = arrastre?.servicio.id === s.id;
     const info = ESTADO_INFO[s.estado] || ESTADO_INFO.PENDIENTE;
     const susAlertas = alertas[s.id] || [];
@@ -292,7 +302,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
             if (tocado.current?.s.id !== s.id) return;
             navigator.vibrate?.(25);
             const sobre = tableroEn(x, y);
-            const a = { servicio: s, x, y, sobre, indice: indiceEn(sobre, x, y, s.id) };
+            const a = { servicio: s, x, y, sobre, indice: indiceEn(sobre, x, y, s) };
             arrastreRef.current = a;
             setArrastre(a);
             tocado.current = null;
@@ -310,7 +320,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         <span className="flex items-start gap-1">
         <span className="flex-1 min-w-0">
         <span className="font-black text-[#F0F4F8]">
-          {i + 1}. {distritoCorto(s.distrito)}
+          {numero}. {distritoCorto(s.distrito)}
           <span className="text-emerald-400"> ({montoCorto(Number(s.precio_final) || 0)})</span>
         </span>
         <span className="block text-[10px] text-[#8A9BB0] truncate">
@@ -339,6 +349,45 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     );
   };
 
+  // Servicios seguidos, con una raya donde quedaría el que se está arrastrando
+  const tarjetas = (clave: string, lista: ServicioAgenda[], numero: (k: number) => number, enFila: boolean, recibe: boolean) => {
+    const sinEl = arrastre && recibe && arrastre.sobre === clave ? lista.filter(x => x.id !== arrastre.servicio.id) : null;
+    const raya = <i className={`block shrink-0 rounded-full bg-[#00CED1] ${enFila ? 'w-1' : 'h-1 my-0.5'}`} />;
+    return lista.map((s, k) => (
+      <React.Fragment key={s.id}>
+        {sinEl && sinEl[arrastre!.indice]?.id === s.id && raya}
+        {tarjeta(s, numero(k))}
+        {sinEl && arrastre!.indice >= sinEl.length && k === lista.length - 1 && raya}
+      </React.Fragment>
+    ));
+  };
+
+  // Un lugar por turno: con sus servicios, o vacío (disponible) para ver qué falta llenar
+  const lugarTurno = (clave: string, titulo: string, lista: ServicioAgenda[], turno: TurnoHorario, i: number) => {
+    const delTurno = lista.filter(s => ordenTurno(s.horario) === i);
+    const recibe = Boolean(arrastre) && ordenTurno(arrastre!.servicio.horario) === i;
+    const caeAqui = recibe && arrastre!.sobre === clave;
+    return (
+      <div key={turno} data-turno={i} className="space-y-1">
+        {delTurno.length ? tarjetas(clave, delTurno, () => i + 1, false, recibe) : (
+          <button
+            type="button"
+            disabled={!onAgendar}
+            onClick={() => !arrastreRef.current && Date.now() - ultimoSoltar.current > 400 && onAgendar?.(clave, turno)}
+            aria-label={`${titulo}: ${turno} disponible${onAgendar ? '. Toca para agendar' : ''}`}
+            className={`w-full h-6 md:h-9 px-2 rounded-lg border border-dashed flex items-center gap-1 text-left text-[10px] select-none transition ${
+              caeAqui ? 'border-[#00CED1] bg-[#00CED1]/20 text-[#00CED1] font-bold' : 'border-[#2E3847] bg-transparent text-[#8A9BB0] active:bg-[#1E2530]'
+            }`}
+          >
+            <span className="font-bold">{i + 1}.</span>
+            <span className="truncate flex-1">{caeAqui ? 'Suelta aquí' : horaCorta(HORA_TURNO[turno])}</span>
+            {onAgendar && !arrastre && <Plus className="w-3 h-3 shrink-0" />}
+          </button>
+        )}
+      </div>
+    );
+  };
+
   const tablero = (clave: string, titulo: string, lista: ServicioAgenda[], color?: string, numero?: number, enFila = false) => {
     const resaltado = arrastre?.sobre === clave;
     const total = lista.reduce((a, s) => a + (Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0), 0);
@@ -359,20 +408,9 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           <span className="text-[10px] font-bold text-[#8A9BB0]">{lista.length}</span>
         </div>
         <div className={enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}>
-          {lista.length ? lista.map((s, k) => {
-            // Raya donde quedaría el servicio al soltarlo
-            const sinEl = arrastre && arrastre.sobre === clave ? lista.filter(x => x.id !== arrastre.servicio.id) : null;
-            const antes = sinEl && sinEl[arrastre!.indice]?.id === s.id && s.id !== arrastre!.servicio.id;
-            const alFinal = sinEl && arrastre!.indice >= sinEl.length && k === lista.length - 1;
-            return (
-              <React.Fragment key={s.id}>
-                {antes && <i className={`block shrink-0 rounded-full bg-[#00CED1] ${enFila ? 'w-1' : 'h-1 my-0.5'}`} />}
-                {tarjeta(s, k)}
-                {alFinal && <i className={`block shrink-0 rounded-full bg-[#00CED1] ${enFila ? 'w-1' : 'h-1 my-0.5'}`} />}
-              </React.Fragment>
-            );
-          }) : (
-            <p className={`text-[10px] text-[#4A5A70] text-center ${enFila ? 'py-1.5 w-full' : 'py-3'}`}>{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
+          {!enFila ? TURNOS.map((t, i) => lugarTurno(clave, titulo, lista, t, i))
+            : lista.length ? tarjetas(clave, lista, k => k + 1, true, true) : (
+            <p className="text-[10px] text-[#4A5A70] text-center py-1.5 w-full">{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
           )}
         </div>
         {total > 0 && !enFila && (
@@ -400,7 +438,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         <div className="flex-1 text-center">
           <p className="text-xs font-black text-[#F0F4F8] capitalize">{fecha === getTodayKey() ? `Hoy · ${fechaBonita}` : fechaBonita}</p>
           <p className="text-[10px] text-[#8A9BB0] flex items-center justify-center gap-1">
-            <Move className="w-3 h-3" /> Mantén y arrastra: reasignar u ordenar · Punto: estado
+            <Move className="w-3 h-3" /> Arrastra: reasignar · Vacío: agendar · Punto: estado
           </p>
         </div>
         <button onClick={() => onCambiarDia(1)} className="w-8 h-8 rounded-lg bg-[#181D22] border border-[#2E3847] flex items-center justify-center text-[#F0F4F8] cursor-pointer" aria-label="Día siguiente">
