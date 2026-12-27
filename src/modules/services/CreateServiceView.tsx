@@ -933,7 +933,7 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           </label>
 
           <div className="grid grid-cols-3 gap-2">
-            {(['Yape', 'Plin', 'Efectivo', 'Transferencia', 'Tarjeta'] as MetodoPago[]).map(m => (
+            {(['Yape', 'Plin', 'Efectivo', 'Transferencia', 'Tarjeta', 'Link'] as MetodoPago[]).map(m => (
               <button
                 key={m}
                 type="button"

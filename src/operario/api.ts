@@ -23,6 +23,7 @@ const call = async <T>(fn: string, args: Record<string, unknown>): Promise<T> =>
     if (/QR_INVALIDO/.test(error.message)) throw new Error('Este QR ya no es válido. Pide el QR vigente.');
     if (fn === 'op_terminar_servicio') {
       if (/METODO_INVALIDO/.test(error.message)) throw new Error('Elige cómo pagó el cliente.');
+      if (/EXTRA_INVALIDO/.test(error.message)) throw new Error('Revisa el extra cobrado.');
       if (/SERVICIO_NO_ENCONTRADO/.test(error.message)) throw new Error('Este servicio ya no está asignado a ti. Actualiza la lista.');
       if (/SERVICIO_CANCELADO/.test(error.message)) throw new Error('Este servicio fue cancelado.');
       if (/FUERA_DE_FECHA/.test(error.message)) throw new Error('Solo puedes terminar servicios de hoy o de ayer.');
@@ -56,9 +57,21 @@ export const registrar = (token: string, qr: string) => call<{ estado: 'OK' | 'Y
 export const historial = (token: string) => call<FilaHistorial[]>('op_historial', { p_token: token, p_desde: null });
 export const misServicios = (token: string, fecha: string) => call<ServicioOp[]>('op_mis_servicios', { p_token: token, p_fecha: fecha });
 
-export const METODOS_PAGO = ['Efectivo', 'Yape', 'Plin', 'Transferencia'] as const;
+export const METODOS_PAGO = ['Yape', 'Plin', 'Efectivo', 'Transferencia', 'Tarjeta', 'Link'] as const;
 export type MetodoPagoOp = typeof METODOS_PAGO[number];
-export interface ResultadoTerminar { estado: 'COMPLETADO'; metodo_pago: string; monto: number; corregido: boolean }
+export interface ResultadoTerminar { estado: 'COMPLETADO'; metodo_pago: string; monto: number; extra: number; corregido: boolean }
+export interface DatosTerminar { metodo: MetodoPagoOp; nro: number; extra: number | null; fotoUrl: string; observacion: string }
 /** Marca el servicio como terminado con el método de pago; el cobro entra solo a Caja */
-export const terminarServicio = (token: string, servicio: string, metodo: MetodoPagoOp, nro: number) =>
-  call<ResultadoTerminar>('op_terminar_servicio', { p_token: token, p_servicio: servicio, p_metodo: metodo, p_nro: nro });
+export const terminarServicio = (token: string, servicio: string, d: DatosTerminar) =>
+  call<ResultadoTerminar>('op_terminar_servicio', {
+    p_token: token, p_servicio: servicio, p_metodo: d.metodo, p_nro: d.nro,
+    p_extra: d.extra, p_foto_url: d.fotoUrl, p_observacion: d.observacion
+  });
+
+/** Sube la foto del billete o comprobante al mismo lugar que usa Caja; devuelve su URL pública */
+export const subirFotoPago = async (foto: Blob, fecha: string, servicioId: string): Promise<string> => {
+  const path = `${fecha}/ing-${servicioId}-${Date.now().toString(36)}.jpg`;
+  const { error } = await sb.storage.from('caja-fotos').upload(path, foto, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw new Error('No se pudo subir la foto. Revisa tu internet.');
+  return sb.storage.from('caja-fotos').getPublicUrl(path).data.publicUrl;
+};

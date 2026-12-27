@@ -8,7 +8,7 @@ export interface TurnoLibre {
 }
 export type EstadoServicio = 'PENDIENTE' | 'EN_CAMINO' | 'COMPLETADO' | 'CANCELADO';
 /** 'Yape / Plin' queda solo para servicios antiguos; ahora Yape y Plin van por separado */
-export type MetodoPago = 'Yape' | 'Plin' | 'Efectivo' | 'Transferencia' | 'Tarjeta' | 'Yape / Plin';
+export type MetodoPago = 'Yape' | 'Plin' | 'Efectivo' | 'Transferencia' | 'Tarjeta' | 'Link' | 'Yape / Plin';
 
 export interface ItemServicio {
   id?: string;

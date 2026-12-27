@@ -6,8 +6,9 @@ import {
 } from 'lucide-react';
 import {
   ErrorSesion, FaltaCrearPin, FilaHistorial, METODOS_PAGO, MetodoPagoOp, ServicioOp, Sesion, Yo, crearPin, historial, login, logout,
-  misServicios, registrar, terminarServicio, yo
+  misServicios, registrar, subirFotoPago, terminarServicio, yo
 } from './api';
+import { Capacitor } from '@capacitor/core';
 import { normalizarTurno, ordenTurno } from '../utils/businessRules';
 
 const CLAVE_SESION = 'sumaq_operario_sesion';
@@ -279,76 +280,250 @@ const PantallaAsistencia: React.FC<{ sesion: Sesion; info: Yo | null; recargar: 
   );
 };
 
-/* ------------------------------------------- Terminar servicio con su pago */
-const ICONO_METODO: Record<MetodoPagoOp, string> = { Efectivo: '💵', Yape: '📱', Plin: '📲', Transferencia: '🏦' };
+/* ------------------------------------------- Reportar servicio con su pago */
+// Mismo flujo que el reporte de la app SPLASH: método obligatorio, extra opcional, foto del billete
+// o comprobante, observación entre paréntesis y vista previa del mensaje para el grupo.
+const INFO_METODO: Record<MetodoPagoOp, { icono?: string; emoji?: string; fondo: string }> = {
+  Yape: { icono: './pagos/yape.png', fondo: 'bg-[#742284]' },
+  Plin: { icono: './pagos/plin.png', fondo: 'bg-[#00C2CB]' },
+  Efectivo: { emoji: '💵', fondo: 'bg-emerald-600' },
+  Transferencia: { emoji: '🏦', fondo: 'bg-slate-600' },
+  Tarjeta: { emoji: '💳', fondo: 'bg-blue-600' },
+  Link: { emoji: '🔗', fondo: 'bg-purple-600' }
+};
+const ORDINAL_TXT = ['Primer', 'Segundo', 'Tercer', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'];
+const nombreServicio = (nro: number) => (ORDINAL_TXT[nro - 1] ? `${ORDINAL_TXT[nro - 1]} servicio` : `Servicio ${nro}`);
+const montoTxt = (n: number) => (Math.round(n * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+const limpiarObs = (t: string) => t.replace(/[()[\]]/g, '').trim().slice(0, 200);
+
+const textoReporte = (nro: number, operario: string, precio: number, extra: number, metodo: string, obs: string) => {
+  const l = [nombreServicio(nro), `OPERARIO: ${operario}`, `MONTO DEL SERVICIO: ${montoTxt(precio)}`];
+  if (extra > 0) l.push(`EXTRA: ${montoTxt(extra)}`, `TOTAL COBRADO: ${montoTxt(precio + extra)}`);
+  l.push(`METODO: ${metodo || 'ELIGE EL MÉTODO'}`);
+  if (obs) l.push(`(${obs})`);
+  return l.join('\n');
+};
+
+/** Reduce la foto (máx. 1280 px) y le estampa el cobro, como en Caja */
+const sellarFoto = (archivo: Blob, linea1: string, linea2: string, sub: string): Promise<Blob> =>
+  new Promise(resolve => {
+    const url = URL.createObjectURL(archivo);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.round(img.naturalWidth * k); const h = Math.round(img.naturalHeight * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d');
+      if (!x) { resolve(archivo); return; }
+      x.drawImage(img, 0, 0, w, h);
+      const banda = Math.max(90, Math.round(h * 0.22));
+      const g = x.createLinearGradient(0, h - banda - 20, 0, h);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.3, 'rgba(0,0,0,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0.9)');
+      x.fillStyle = g; x.fillRect(0, h - banda - 20, w, banda + 20);
+      const fs = Math.max(16, Math.round(w * 0.04)); const px = Math.round(w * 0.04); const pie = Math.round(h * 0.04);
+      x.font = `bold ${fs}px sans-serif`; x.fillStyle = '#4ade80'; x.fillText(linea1, px, h - pie - Math.round(fs * 1.7));
+      x.font = `600 ${Math.round(fs * 0.85)}px sans-serif`; x.fillStyle = '#ffffff'; x.fillText(linea2, px, h - pie - Math.round(fs * 0.6));
+      x.font = `500 ${Math.round(fs * 0.65)}px sans-serif`; x.fillStyle = '#cbd5e1'; x.fillText(sub, px, h - pie + Math.round(fs * 0.4));
+      c.toBlob(b => resolve(b || archivo), 'image/jpeg', 0.8);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(archivo); };
+    img.src = url;
+  });
+
+const aBase64 = (blob: Blob): Promise<string> => new Promise((ok, mal) => {
+  const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => mal(r.error); r.readAsDataURL(blob);
+});
+
+/** Comparte el reporte (texto + foto) por WhatsApp: menú nativo en el APK, Web Share en el navegador, o solo texto */
+const compartirReporte = async (texto: string, foto: Blob | null) => {
+  try {
+    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Share')) {
+      const { Share } = await import('@capacitor/share');
+      if (foto && Capacitor.isPluginAvailable('Filesystem')) {
+        const { Filesystem, Directory } = await import('@capacitor/filesystem');
+        const f = await Filesystem.writeFile({ path: `reporte_${Date.now()}.jpg`, data: await aBase64(foto), directory: Directory.Cache });
+        await Share.share({ text: texto, files: [f.uri], dialogTitle: 'Enviar reporte' });
+      } else {
+        await Share.share({ text: texto, dialogTitle: 'Enviar reporte' });
+      }
+      return;
+    }
+    if (foto && navigator.canShare) {
+      const file = new File([foto], `reporte_${Date.now()}.jpg`, { type: 'image/jpeg' });
+      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text: texto }); return; }
+    }
+  } catch (e: any) {
+    if (/cancel|abort/i.test(String(e?.name || e?.message || e))) return;
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank');
+};
 
 const TerminarServicio: React.FC<{
-  sesion: Sesion; servicio: ServicioOp; nro: number; cobrar: number;
-  onHecho: (metodo: MetodoPagoOp) => void; alSalir: () => void;
-}> = ({ sesion, servicio, nro, cobrar, onHecho, alSalir }) => {
+  sesion: Sesion; servicio: ServicioOp; nro: number;
+  onHecho: (metodo: MetodoPagoOp, extra: number) => void; alSalir: () => void;
+}> = ({ sesion, servicio, nro, onHecho, alSalir }) => {
   const terminado = servicio.estado === 'COMPLETADO';
-  const sugerido = (METODOS_PAGO as readonly string[]).includes(servicio.metodo_pago) ? servicio.metodo_pago as MetodoPagoOp : null;
+  const precio = Number(servicio.precio_final) || 0;
+  const operario = (sesion.nombre || '').split(' ')[0];
   const [abierto, setAbierto] = useState(false);
   const [metodo, setMetodo] = useState<MetodoPagoOp | null>(null);
+  const [extraTxt, setExtraTxt] = useState('');
+  const [obs, setObs] = useState('');
+  const [foto, setFoto] = useState<File | null>(null);
+  const [vistaFoto, setVistaFoto] = useState('');
+  const [avisoSinFoto, setAvisoSinFoto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
-  const [aviso, setAviso] = useState('');
+  const [enviado, setEnviado] = useState<{ texto: string; foto: Blob | null; monto: number; metodo: string } | null>(null);
 
-  const abrir = () => { setAbierto(true); setMetodo(terminado ? sugerido : null); setError(''); setAviso(''); };
-  const confirmar = async () => {
-    if (!metodo) return;
+  useEffect(() => () => { if (vistaFoto) URL.revokeObjectURL(vistaFoto); }, [vistaFoto]);
+
+  const extra = Math.max(0, Math.round((Number(extraTxt.replace(',', '.')) || 0) * 100) / 100);
+  const texto = textoReporte(nro, operario, precio, extra, metodo || '', limpiarObs(obs));
+
+  const abrir = () => {
+    setAbierto(true); setError(''); setEnviado(null); setAvisoSinFoto(false);
+    setMetodo(terminado && (METODOS_PAGO as readonly string[]).includes(servicio.metodo_pago) ? servicio.metodo_pago as MetodoPagoOp : null);
+    setExtraTxt(Number(servicio.monto_extra) > 0 ? String(servicio.monto_extra) : '');
+    setObs(''); setFoto(null); setVistaFoto('');
+  };
+  const elegirFoto = (f?: File | null) => {
+    if (!f) return;
+    setFoto(f); setVistaFoto(URL.createObjectURL(f)); setAvisoSinFoto(false);
+  };
+
+  const enviar = async () => {
+    if (!metodo) { setError('Elige cómo pagó el cliente. Efectivo solo si recibiste el dinero en la mano.'); return; }
+    if (!foto && !avisoSinFoto) { setAvisoSinFoto(true); return; }
     setEnviando(true); setError('');
     try {
-      const r = await terminarServicio(sesion.token, servicio.id, metodo, nro);
+      const ahora = new Date();
+      const hora = ahora.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' });
+      const sellada = foto
+        ? await sellarFoto(foto, `ENTRADA: S/ ${montoTxt(precio + extra)}`, `${nombreServicio(nro)} - ${metodo}`, `Operario: ${operario} | ${servicio.fecha} ${hora}`)
+        : null;
+      const fotoUrl = sellada ? await subirFotoPago(sellada, servicio.fecha, servicio.id) : '';
+      const r = await terminarServicio(sesion.token, servicio.id, { metodo, nro, extra: extraTxt.trim() === '' ? null : extra, fotoUrl, observacion: limpiarObs(obs) });
       setAbierto(false);
-      setAviso(r.monto > 0
-        ? `✅ Listo: ${soles(r.monto)} por ${metodo} ya está en la caja de SUMAQ.`
-        : '✅ Listo: servicio terminado.');
+      setEnviado({ texto, foto: sellada, monto: r.monto, metodo });
       try { navigator.vibrate?.(150); } catch { /* sin vibración */ }
-      onHecho(metodo);
+      onHecho(metodo, Number(r.extra) || 0);
     } catch (e: any) {
       if (e instanceof ErrorSesion) { alSalir(); return; }
-      setError(e.message || 'No se pudo guardar. Revisa tu internet e intenta de nuevo.');
+      setError(e.message || 'No se pudo enviar. Revisa tu internet e intenta de nuevo.');
     }
     setEnviando(false);
   };
 
+  const campo = 'w-full bg-[#181D22] border border-[#2E3847] rounded-xl px-3 py-2.5 text-[#F0F4F8] text-base';
   return (
     <div className="space-y-2">
       {terminado && !abierto && (
         <div className="rounded-xl bg-emerald-950/40 border border-emerald-800 p-3 flex items-center justify-between gap-2">
           <p className="text-sm font-black text-emerald-300 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />Terminado · pagó con {servicio.metodo_pago || '—'}
+            <CheckCircle2 className="w-4 h-4 shrink-0" />Reportado · {servicio.metodo_pago || '—'}
           </p>
-          <button onClick={abrir} className="text-[11px] font-bold text-[#8A9BB0] underline shrink-0">Cambiar</button>
+          <button onClick={abrir} className="text-[11px] font-bold text-[#8A9BB0] underline shrink-0">Corregir</button>
         </div>
       )}
       {!terminado && !abierto && (
         <button onClick={abrir}
           className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black flex items-center justify-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />Terminé el servicio
+          <CheckCircle2 className="w-4 h-4" />Reportar servicio
         </button>
       )}
       {abierto && (
-        <div className="rounded-xl border border-emerald-800 bg-[#0A0E11] p-3 space-y-3">
-          <p className="text-sm font-black text-[#F0F4F8]">¿Cómo pagó el cliente?{cobrar > 0 && <span className="text-emerald-300"> {soles(cobrar)}</span>}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {METODOS_PAGO.map(m => (
-              <button key={m} onClick={() => setMetodo(m)} aria-pressed={metodo === m}
-                className={`py-3 rounded-xl border text-sm font-black ${metodo === m ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'bg-[#181D22] border-[#2E3847] text-[#F0F4F8]'}`}>
-                <span className="mr-1">{ICONO_METODO[m]}</span>{m}
-              </button>
-            ))}
+        <div className="rounded-2xl border border-[#2E3847] bg-[#0A0E11] p-3.5 space-y-4">
+          <div>
+            <p className="text-[10px] font-black tracking-[0.2em] text-[#00CED1]">REPORTE DE SERVICIO</p>
+            <p className="text-base font-black text-[#F0F4F8]">{nombreServicio(nro)} · {operario}</p>
           </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <p className="text-xs font-bold text-[#C9D4E0] mb-1">Monto del servicio</p>
+              <div className={`${campo} font-black`}>S/ {montoTxt(precio)}</div>
+            </div>
+            <div>
+              <p className="text-xs font-bold text-[#C9D4E0] mb-1">Extra cobrado <span className="font-normal text-[#8A9BB0]">opcional</span></p>
+              <input value={extraTxt} onChange={e => setExtraTxt(e.target.value.replace(/[^\d.,]/g, '').slice(0, 7))}
+                inputMode="decimal" placeholder="S/ 0" aria-label="Extra cobrado" className={campo} />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-black text-[#F0F4F8]">Método de pago <span className="text-red-400">(obligatorio)</span></p>
+            <p className="text-[11px] text-[#8A9BB0]">Elige <b className="text-[#F0F4F8]">Efectivo</b> solo si el dinero lo recibiste en la mano.</p>
+            <div className="grid grid-cols-2 gap-2">
+              {METODOS_PAGO.map(m => {
+                const info = INFO_METODO[m];
+                const activo = metodo === m;
+                return (
+                  <button key={m} onClick={() => { setMetodo(m); setError(''); }} aria-pressed={activo}
+                    className={`p-2.5 rounded-xl border-2 flex items-center gap-2.5 text-left ${activo ? 'border-emerald-400 bg-emerald-950/40' : 'border-[#2E3847] bg-[#181D22]'}`}>
+                    <span className={`w-9 h-9 rounded-lg ${info.fondo} flex items-center justify-center overflow-hidden shrink-0`}>
+                      {info.icono ? <img src={info.icono} alt="" className="w-full h-full object-cover" /> : <span className="text-lg">{info.emoji}</span>}
+                    </span>
+                    <span className="text-sm font-black text-[#F0F4F8]">{m}</span>
+                    {activo && <CheckCircle2 className="w-4 h-4 text-emerald-400 ml-auto" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-black text-[#F0F4F8]">Foto del billete o comprobante</p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="py-2.5 rounded-xl bg-[#181D22] border border-[#2E3847] text-center text-sm font-bold text-[#F0F4F8]">
+                📷 Abrir cámara
+                <input type="file" accept="image/*" capture="environment" className="hidden" onChange={e => elegirFoto(e.target.files?.[0])} />
+              </label>
+              <label className="py-2.5 rounded-xl bg-[#181D22] border border-[#2E3847] text-center text-sm font-bold text-[#F0F4F8]">
+                📁 Subir foto
+                <input type="file" accept="image/*" className="hidden" onChange={e => elegirFoto(e.target.files?.[0])} />
+              </label>
+            </div>
+            {vistaFoto && (
+              <div className="relative">
+                <img src={vistaFoto} alt="Foto del pago" className="w-full max-h-56 object-contain rounded-xl bg-black" />
+                <button onClick={() => { setFoto(null); setVistaFoto(''); }} className="absolute top-2 right-2 px-2 py-1 rounded-lg bg-black/70 text-xs font-bold text-white">Quitar</button>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-sm font-black text-[#F0F4F8]">Observación <span className="font-normal text-[#8A9BB0]">opcional</span></p>
+            <input value={obs} onChange={e => setObs(e.target.value.slice(0, 200))} placeholder="Ej: se dio vuelto en yape" aria-label="Observación" className={campo} />
+            <p className="text-[11px] text-[#8A9BB0]">Se coloca entre paréntesis al final.</p>
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-sm font-black text-[#F0F4F8]">Vista previa del mensaje</p>
+            <pre className="whitespace-pre-wrap font-sans text-sm text-[#C9D4E0] bg-[#181D22] border border-[#2E3847] rounded-xl p-3">{texto}</pre>
+          </div>
+
+          {avisoSinFoto && !foto && (
+            <p className="text-xs font-bold text-amber-200 bg-amber-950/40 border border-amber-800 rounded-xl p-2.5">⚠️ No pusiste foto del billete o comprobante. Toca Enviar otra vez para enviarlo sin foto.</p>
+          )}
           {error && <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded-xl p-2.5">{error}</p>}
-          <button onClick={confirmar} disabled={!metodo || enviando}
-            className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black disabled:opacity-40">
-            {enviando ? 'Guardando…' : metodo ? `Confirmar: ${cobrar > 0 ? `${soles(cobrar)} por ` : ''}${metodo}` : 'Elige cómo pagó'}
+          <button onClick={enviar} disabled={enviando}
+            className="w-full py-3.5 rounded-xl bg-[#00CED1] text-slate-950 text-base font-black disabled:opacity-50">
+            {enviando ? 'Enviando…' : 'Enviar'}
           </button>
           <button onClick={() => setAbierto(false)} disabled={enviando} className="w-full py-1.5 text-xs font-bold text-[#8A9BB0]">Cancelar</button>
         </div>
       )}
-      {aviso && <p className="text-xs font-bold text-emerald-300 bg-emerald-950/40 border border-emerald-900 rounded-xl p-2.5">{aviso}</p>}
+      {enviado && (
+        <div className="rounded-xl bg-emerald-950/40 border border-emerald-900 p-3 space-y-2">
+          <p className="text-xs font-bold text-emerald-300">
+            {enviado.monto > 0 ? `✅ Listo: S/ ${montoTxt(enviado.monto)} por ${enviado.metodo} ya está en la caja de SUMAQ.` : '✅ Listo: servicio reportado.'}
+          </p>
+          <button onClick={() => compartirReporte(enviado.texto, enviado.foto)}
+            className="w-full py-2.5 rounded-xl bg-[#25D366] text-slate-950 text-sm font-black">📤 Enviar también por WhatsApp</button>
+        </div>
+      )}
     </div>
   );
 };
@@ -380,8 +555,8 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
   const esHoy = fecha === hoyLima();
   // Se puede terminar (o corregir el pago) solo hoy o ayer, igual que en el servidor
   const sePuedeTerminar = esHoy || fecha === sumarDias(hoyLima(), -1);
-  const marcarTerminado = (id: string, metodo: MetodoPagoOp) =>
-    setLista(l => l?.map(x => x.id === id ? { ...x, estado: 'COMPLETADO', metodo_pago: metodo } : x) || l);
+  const marcarTerminado = (id: string, metodo: MetodoPagoOp, extra: number) =>
+    setLista(l => l?.map(x => x.id === id ? { ...x, estado: 'COMPLETADO', metodo_pago: metodo, monto_extra: extra } : x) || l);
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between bg-[#111418] border border-[#252D38] rounded-2xl p-2">
@@ -429,8 +604,8 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
             {s.companeros?.length > 0 && <p className="text-xs text-[#8A9BB0] flex gap-1.5"><Users className="w-4 h-4 shrink-0" />Con: {s.companeros.join(', ')}</p>}
             {s.comentarios && <p className="text-xs text-amber-200 bg-amber-950/30 border border-amber-900/60 rounded-xl p-2.5">📝 {s.comentarios}</p>}
             {sePuedeTerminar && (
-              <TerminarServicio sesion={sesion} servicio={s} nro={i + 1} cobrar={cobrar}
-                onHecho={m => marcarTerminado(s.id, m)} alSalir={alSalir} />
+              <TerminarServicio sesion={sesion} servicio={s} nro={i + 1}
+                onHecho={(m, extra) => marcarTerminado(s.id, m, extra)} alSalir={alSalir} />
             )}
           </div>
         );
