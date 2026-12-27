@@ -573,7 +573,7 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
         <div className="text-center py-10 text-[#8A9BB0] space-y-2">
           <Briefcase className="w-10 h-10 mx-auto opacity-50" />
           <p className="text-sm font-bold">No tienes servicios asignados {esHoy ? 'hoy' : 'este día'}</p>
-          <p className="text-xs">Cuando te asignen uno aparecerá aquí automáticamente.</p>
+          <p className="text-xs">Cuando te asignen uno aparecerá aquí, con su botón <b>Reportar servicio</b>.</p>
         </div>
       )}
       {lista?.map((s, i) => {
@@ -696,7 +696,21 @@ export const OperarioApp: React.FC = () => {
         </div>
       )}
       <main className="flex-1 p-4 pb-28 max-w-md w-full mx-auto">
-        {tab === 'asistencia' && <PantallaAsistencia sesion={sesion} info={info} recargar={recargar} alSalir={expirada} />}
+        {tab === 'asistencia' && (
+          <div className="space-y-4">
+            {/* Acceso directo como en la app SPLASH: el reporte se hace desde cada servicio asignado */}
+            <button onClick={() => setTab('servicios')}
+              className="w-full p-4 rounded-2xl bg-[#111418] border border-[#252D38] text-left flex items-center gap-3">
+              <span className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0"><Wallet className="w-5 h-5" /></span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-base font-black text-[#F0F4F8]">Reportar servicio</span>
+                <span className="block text-[11px] text-[#8A9BB0]">Método de pago, extra y foto del dinero de cada servicio que terminas.</span>
+              </span>
+              <ChevronRight className="w-5 h-5 text-[#8A9BB0]" />
+            </button>
+            <PantallaAsistencia sesion={sesion} info={info} recargar={recargar} alSalir={expirada} />
+          </div>
+        )}
         {tab === 'servicios' && <MisServicios sesion={sesion} alSalir={expirada} />}
         {tab === 'historial' && <Historial sesion={sesion} alSalir={expirada} />}
         <div className="mt-8 text-center text-[11px] text-[#8A9BB0] space-y-1.5">
