@@ -90,28 +90,55 @@ const Login: React.FC<{ onOk: (s: Sesion) => void }> = ({ onOk }) => {
     }
     setCargando(false);
   };
+  const cambiarModo = (crear: boolean) => { setCreando(crear); setPin(''); setPin2(''); setError(''); };
+  const campo = 'w-full bg-[#0A0E11] border border-[#252D38] rounded-xl px-4 py-3 text-[#F0F4F8] text-base';
   return (
     <div className="min-h-screen bg-[#0A0E11] flex items-center justify-center p-5">
-      <form onSubmit={enviar} className="w-full max-w-sm bg-[#111418] border border-[#252D38] rounded-3xl p-6 space-y-4">
-        <img src="../logo-sumaq.png" alt="" className="h-14 mx-auto" onError={e => ((e.target as HTMLImageElement).style.display = 'none')} />
-        <div className="text-center">
-          <h1 className="text-xl font-black text-[#F0F4F8]">SUMAQ Operario</h1>
-          <p className="text-xs text-[#8A9BB0]">{creando ? 'Es tu primera vez: crea tu PIN personal de 4 números' : 'Ingresa con tu DNI y tu PIN'}</p>
-        </div>
-        <input value={dni} onChange={e => setDni(e.target.value.replace(/\D/g, '').slice(0, 8))} inputMode="numeric" placeholder="DNI (8 dígitos)"
-          className="w-full bg-[#0A0E11] border border-[#252D38] rounded-xl px-4 py-3 text-[#F0F4F8] text-base" />
-        <input value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" placeholder={creando ? 'Crea tu PIN (4 dígitos)' : 'PIN (4 dígitos)'}
-          className="w-full bg-[#0A0E11] border border-[#252D38] rounded-xl px-4 py-3 text-[#F0F4F8] text-base" />
-        {creando && (
-          <input value={pin2} onChange={e => setPin2(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" placeholder="Repite tu PIN"
-            className="w-full bg-[#0A0E11] border border-[#252D38] rounded-xl px-4 py-3 text-[#F0F4F8] text-base" />
+      <div className="w-full max-w-sm space-y-3">
+        <form onSubmit={enviar} className="bg-[#111418] border border-[#252D38] rounded-3xl p-6 space-y-4">
+          <img src="../logo-sumaq.png" alt="" className="h-14 mx-auto" onError={e => ((e.target as HTMLImageElement).style.display = 'none')} />
+          <div className="text-center">
+            <h1 className="text-xl font-black text-[#F0F4F8]">{creando ? 'Crea tu cuenta' : 'SUMAQ Operario'}</h1>
+            <p className="text-xs text-[#8A9BB0]">{creando ? 'Solo la primera vez: con tu DNI eliges un PIN de 4 números' : 'Ingresa con tu DNI y tu PIN'}</p>
+          </div>
+
+          {creando && (
+            <ol className="text-[11px] text-[#C9D4E0] bg-[#0A0E11] border border-[#252D38] rounded-xl p-3 space-y-1 list-decimal list-inside">
+              <li>Escribe tu <b>DNI</b> (8 números).</li>
+              <li>Inventa un <b>PIN de 4 números</b> fácil de recordar para ti.</li>
+              <li>Repítelo y listo. No se lo pases a nadie.</li>
+            </ol>
+          )}
+
+          <input value={dni} onChange={e => setDni(e.target.value.replace(/\D/g, '').slice(0, 8))} inputMode="numeric" placeholder="DNI (8 dígitos)" aria-label="DNI" className={campo} />
+          <input value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" placeholder={creando ? 'Crea tu PIN (4 números)' : 'PIN (4 dígitos)'} aria-label="PIN" className={campo} />
+          {creando && (
+            <input value={pin2} onChange={e => setPin2(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" type="password" placeholder="Repite tu PIN" aria-label="Repite tu PIN" className={campo} />
+          )}
+          {error && <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded-xl p-2.5">{error}</p>}
+          <button disabled={cargando || dni.length !== 8 || pin.length !== 4 || (creando && pin2.length !== 4)}
+            className="w-full py-3 rounded-xl bg-[#00CED1] text-slate-950 font-black disabled:opacity-40">
+            {cargando ? (creando ? 'Creando…' : 'Ingresando…') : creando ? 'Crear mi cuenta e ingresar' : 'Ingresar'}
+          </button>
+          {!creando && <p className="text-[11px] text-[#8A9BB0] text-center">¿Olvidaste tu PIN? Pídele a tu administrador que lo reinicie.</p>}
+        </form>
+
+        {/* Cambio entre ingresar y crear cuenta */}
+        {creando ? (
+          <button type="button" onClick={() => cambiarModo(false)} className="w-full py-3 rounded-2xl bg-[#111418] border border-[#252D38] text-sm font-bold text-[#8A9BB0]">
+            ¿Ya tienes cuenta? <span className="text-[#00CED1] font-black">Ingresa aquí</span>
+          </button>
+        ) : (
+          <button type="button" onClick={() => cambiarModo(true)} className="w-full p-4 rounded-2xl bg-[#00CED1]/10 border border-[#00CED1]/40 text-left flex items-center gap-3">
+            <span className="text-2xl">👷</span>
+            <span className="flex-1">
+              <span className="block text-sm font-black text-[#F0F4F8]">¿Eres operario? Crea tu cuenta</span>
+              <span className="block text-[11px] text-[#8A9BB0]">Solo la primera vez: tu DNI y un PIN de 4 números</span>
+            </span>
+            <span className="text-[#00CED1] text-xl font-black">›</span>
+          </button>
         )}
-        {error && <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded-xl p-2.5">{error}</p>}
-        <button disabled={cargando || dni.length !== 8 || pin.length !== 4 || (creando && pin2.length !== 4)}
-          className="w-full py-3 rounded-xl bg-[#00CED1] text-slate-950 font-black disabled:opacity-40">{cargando ? 'Ingresando…' : creando ? 'Crear PIN e ingresar' : 'Ingresar'}</button>
-        {creando && <button type="button" onClick={() => { setCreando(false); setPin(''); setPin2(''); setError(''); }} className="w-full text-xs text-[#8A9BB0] font-bold">Volver</button>}
-        <p className="text-[11px] text-[#8A9BB0] text-center">¿No puedes entrar? Pídele a tu administrador que registre tu DNI.</p>
-      </form>
+      </div>
     </div>
   );
 };

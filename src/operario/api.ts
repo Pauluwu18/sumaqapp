@@ -40,7 +40,7 @@ export const login = async (dni: string, pin: string): Promise<Sesion> => {
 export const crearPin = async (dni: string, pin: string): Promise<Sesion> => {
   const r = await call<any>('op_crear_pin', { p_dni: dni, p_pin: pin });
   if (r?.error === 'PIN_INVALIDO') throw new Error('El PIN debe tener 4 números.');
-  if (r?.error) throw new Error('No se pudo crear el PIN. Pide a tu administrador que revise tu DNI.');
+  if (r?.error) throw new Error('No se pudo crear tu cuenta. Puede ser que tu DNI aún no esté registrado o que ya tengas un PIN. Si ya lo creaste, toca "Ya tengo cuenta" e ingresa; si lo olvidaste, pide al administrador que lo reinicie.');
   return r as Sesion;
 };
 export const logout = (token: string) => call<void>('op_logout', { p_token: token }).catch(() => undefined);
