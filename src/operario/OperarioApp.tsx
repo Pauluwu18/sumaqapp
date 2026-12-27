@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import {
-  CalendarCheck, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock, History, LogOut, MapPin, Navigation,
+  CalendarCheck, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock, LogOut, MapPin, Navigation,
   QrCode, RefreshCw, Users, Wallet, Briefcase, AlertCircle, Truck
 } from 'lucide-react';
 import {
@@ -643,7 +643,9 @@ export const OperarioApp: React.FC = () => {
   const [sesion, setSesion] = useState<Sesion | null>(() => {
     try { return JSON.parse(localStorage.getItem(CLAVE_SESION) || 'null'); } catch { return null; }
   });
-  const [tab, setTab] = useState<'asistencia' | 'servicios' | 'historial'>('asistencia');
+  type Pantalla = 'menu' | 'asistencia' | 'servicios' | 'historial';
+  // Inicio como en la app SPLASH: un menú de tarjetas. Si llegó con el QR de la base, va directo a la asistencia.
+  const [tab, setTab] = useState<Pantalla>(() => (new URLSearchParams(location.search).get('qr') ? 'asistencia' : 'menu'));
   const [info, setInfo] = useState<Yo | null>(null);
   const act = useActualizacion();
 
@@ -669,67 +671,70 @@ export const OperarioApp: React.FC = () => {
   }, [sesion, expirada]);
   useEffect(() => { recargar(); }, [recargar]);
 
-  if (!sesion) return <Login onOk={s => { localStorage.setItem(CLAVE_SESION, JSON.stringify(s)); setSesion(s); setTab('asistencia'); }} />;
+  if (!sesion) return <Login onOk={s => { localStorage.setItem(CLAVE_SESION, JSON.stringify(s)); setSesion(s); setTab(sessionStorage.getItem(CLAVE_QR) ? 'asistencia' : 'menu'); }} />;
 
-  const TABS = [
-    { id: 'asistencia', label: 'Asistencia', Icon: QrCode },
-    { id: 'servicios', label: 'Mis servicios', Icon: CalendarCheck },
-    { id: 'historial', label: 'Historial', Icon: History }
-  ] as const;
+  const a = info?.asistencia;
+  const OPCIONES: { id: Exclude<Pantalla, 'menu'>; titulo: string; texto: string; Icon: React.FC<{ className?: string }> }[] = [
+    { id: 'servicios', titulo: 'Reportar servicio', texto: 'Foto del dinero, número de servicio y método de pago para enviar tu reporte.', Icon: Wallet },
+    { id: 'asistencia', titulo: 'Escanear QR', texto: a ? `Asistencia de hoy registrada a las ${horaLima(a.hora)}.` : 'Escanea el QR físico de la base para tu asistencia.', Icon: QrCode },
+    { id: 'historial', titulo: 'Mis asistencias', texto: 'Consulta tus fechas y horas de llegada registradas.', Icon: CalendarCheck }
+  ];
+  const TITULOS: Record<Exclude<Pantalla, 'menu'>, string> = { servicios: 'Reportar servicio', asistencia: 'Escanear QR', historial: 'Mis asistencias' };
+  const tarjeta = 'w-full p-5 rounded-3xl bg-[#111418] border border-[#252D38] text-left space-y-2 active:scale-[0.99] transition';
 
   return (
     <div className="min-h-screen bg-[#0A0E11] text-[#F0F4F8] flex flex-col">
-      <header className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-[#252D38]" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
-        <div>
-          <p className="text-[11px] text-[#8A9BB0]">SUMAQ Operario</p>
-          <p className="text-base font-black">Hola, {(info?.nombre || sesion.nombre || '').split(' ')[0]}</p>
+      <header className="px-4 pt-4 pb-3 border-b border-[#252D38]" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
+        <p className="text-[10px] font-black tracking-[0.25em] text-[#00CED1]">SUMAQ OPERARIO</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xl font-black">Hola, {(info?.nombre || sesion.nombre || '').split(' ')[0]}</p>
+          <button onClick={salir} className="px-3 py-2 rounded-xl bg-[#181D22] border border-[#2E3847] text-[#8A9BB0] text-xs font-bold flex items-center gap-1.5" aria-label="Cerrar sesión"><LogOut className="w-4 h-4" />Cerrar sesión</button>
         </div>
-        <button onClick={salir} className="p-2.5 rounded-xl bg-[#181D22] border border-[#2E3847] text-[#8A9BB0]" aria-label="Cerrar sesión"><LogOut className="w-4 h-4" /></button>
       </header>
       {act.nueva && (
-        <div className="mx-4 mt-3 p-3 rounded-2xl bg-sky-950/60 border border-sky-700 flex items-center justify-between gap-3 max-w-md md:mx-auto">
+        <div className="mx-4 mt-3 p-3 rounded-2xl bg-amber-950/50 border border-amber-700 flex items-center justify-between gap-3 max-w-md md:mx-auto">
           <div className="min-w-0">
-            <p className="text-sm font-black text-sky-200">Nueva versión {act.nueva.versionName}</p>
-            <p className="text-[11px] text-sky-300/80">{act.nueva.notas || 'Descárgala e instálala para actualizar la app.'}</p>
+            <p className="text-sm font-black text-amber-200">🔔 Nueva versión {act.nueva.versionName}</p>
+            <p className="text-[11px] text-amber-200/80">{act.nueva.notas || 'Descárgala e instálala para actualizar la app.'}</p>
           </div>
-          <button onClick={() => { window.location.href = act.nueva!.apk; }} className="shrink-0 px-3 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-black">Actualizar</button>
+          <button onClick={() => { window.location.href = act.nueva!.apk; }} className="shrink-0 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-black">Actualizar</button>
         </div>
       )}
-      <main className="flex-1 p-4 pb-28 max-w-md w-full mx-auto">
-        {tab === 'asistencia' && (
-          <div className="space-y-4">
-            {/* Acceso directo como en la app SPLASH: el reporte se hace desde cada servicio asignado */}
-            <button onClick={() => setTab('servicios')}
-              className="w-full p-4 rounded-2xl bg-[#111418] border border-[#252D38] text-left flex items-center gap-3">
-              <span className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0"><Wallet className="w-5 h-5" /></span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-base font-black text-[#F0F4F8]">Reportar servicio</span>
-                <span className="block text-[11px] text-[#8A9BB0]">Método de pago, extra y foto del dinero de cada servicio que terminas.</span>
-              </span>
-              <ChevronRight className="w-5 h-5 text-[#8A9BB0]" />
+      <main className="flex-1 p-4 pb-10 max-w-md w-full mx-auto">
+        {tab === 'menu' ? (
+          <div className="space-y-3">
+            <p className="text-sm text-[#8A9BB0]">Elige una opción para continuar.</p>
+            {OPCIONES.map(({ id, titulo, texto, Icon }) => (
+              <button key={id} onClick={() => setTab(id)} className={tarjeta}>
+                <Icon className="w-8 h-8 text-[#00CED1]" />
+                <p className="text-lg font-black text-[#F0F4F8]">{titulo}</p>
+                <p className="text-sm text-[#8A9BB0]">{texto}</p>
+              </button>
+            ))}
+            <button onClick={() => { if (act.nueva) window.location.href = act.nueva.apk; else if (VERSION_APK) act.buscar(); else window.location.reload(); }}
+              disabled={act.buscando} className={tarjeta}>
+              <RefreshCw className={`w-8 h-8 text-[#00CED1] ${act.buscando ? 'animate-spin' : ''}`} />
+              <p className="text-lg font-black text-[#F0F4F8]">Actualizar app</p>
+              <p className="text-sm text-[#8A9BB0]">
+                {!VERSION_APK ? 'Toca para cargar la última versión.'
+                  : act.nueva ? `Nueva versión ${act.nueva.versionName} disponible: toca para descargarla.`
+                  : act.buscando ? 'Buscando…'
+                  : `Versión ${VERSION_APK} en vivo${act.sinNovedad ? ' · estás al día ✓' : ''}`}
+              </p>
             </button>
-            <PantallaAsistencia sesion={sesion} info={info} recargar={recargar} alSalir={expirada} />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <button onClick={() => setTab('menu')} className="px-4 py-2.5 rounded-xl bg-[#111418] border border-[#2E3847] text-sm font-black text-[#00CED1] flex items-center gap-1.5">
+              <ChevronLeft className="w-4 h-4" />Volver al menú
+            </button>
+            <p className="text-lg font-black">{TITULOS[tab]}</p>
+            {tab === 'asistencia' && <PantallaAsistencia sesion={sesion} info={info} recargar={recargar} alSalir={expirada} />}
+            {tab === 'servicios' && <MisServicios sesion={sesion} alSalir={expirada} />}
+            {tab === 'historial' && <Historial sesion={sesion} alSalir={expirada} />}
           </div>
         )}
-        {tab === 'servicios' && <MisServicios sesion={sesion} alSalir={expirada} />}
-        {tab === 'historial' && <Historial sesion={sesion} alSalir={expirada} />}
-        <div className="mt-8 text-center text-[11px] text-[#8A9BB0] space-y-1.5">
-          <p>{VERSION_APK ? `SUMAQ Operario · versión ${VERSION_APK}` : 'SUMAQ Operario'}</p>
-          {VERSION_APK > 0 && (
-            <button onClick={act.buscar} disabled={act.buscando} className="font-bold text-sky-400 disabled:opacity-50">
-              {act.buscando ? 'Buscando…' : act.sinNovedad ? 'Estás al día ✓' : 'Buscar actualización'}
-            </button>
-          )}
-        </div>
       </main>
-      <nav className="fixed bottom-0 inset-x-0 bg-[#111418] border-t border-[#252D38] flex" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-        {TABS.map(({ id, label, Icon }) => (
-          <button key={id} onClick={() => setTab(id)}
-            className={`flex-1 py-3 flex flex-col items-center gap-1 text-[11px] font-bold ${tab === id ? 'text-[#00CED1]' : 'text-[#8A9BB0]'}`}>
-            <Icon className="w-5 h-5" />{label}
-          </button>
-        ))}
-      </nav>
     </div>
   );
 };
