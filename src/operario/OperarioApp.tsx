@@ -5,8 +5,10 @@ import {
   QrCode, RefreshCw, Users, Wallet, Briefcase, AlertCircle, Truck
 } from 'lucide-react';
 import {
-  ErrorSesion, FaltaCrearPin, FilaHistorial, ServicioOp, Sesion, Yo, crearPin, historial, login, logout, misServicios, registrar, yo
+  ErrorSesion, FaltaCrearPin, FilaHistorial, METODOS_PAGO, MetodoPagoOp, ServicioOp, Sesion, Yo, crearPin, historial, login, logout,
+  misServicios, registrar, terminarServicio, yo
 } from './api';
+import { normalizarTurno, ordenTurno } from '../utils/businessRules';
 
 const CLAVE_SESION = 'sumaq_operario_sesion';
 const CLAVE_QR = 'sumaq_operario_qr_pendiente';
@@ -277,6 +279,80 @@ const PantallaAsistencia: React.FC<{ sesion: Sesion; info: Yo | null; recargar: 
   );
 };
 
+/* ------------------------------------------- Terminar servicio con su pago */
+const ICONO_METODO: Record<MetodoPagoOp, string> = { Efectivo: '💵', Yape: '📱', Plin: '📲', Transferencia: '🏦' };
+
+const TerminarServicio: React.FC<{
+  sesion: Sesion; servicio: ServicioOp; nro: number; cobrar: number;
+  onHecho: (metodo: MetodoPagoOp) => void; alSalir: () => void;
+}> = ({ sesion, servicio, nro, cobrar, onHecho, alSalir }) => {
+  const terminado = servicio.estado === 'COMPLETADO';
+  const sugerido = (METODOS_PAGO as readonly string[]).includes(servicio.metodo_pago) ? servicio.metodo_pago as MetodoPagoOp : null;
+  const [abierto, setAbierto] = useState(false);
+  const [metodo, setMetodo] = useState<MetodoPagoOp | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+
+  const abrir = () => { setAbierto(true); setMetodo(terminado ? sugerido : null); setError(''); setAviso(''); };
+  const confirmar = async () => {
+    if (!metodo) return;
+    setEnviando(true); setError('');
+    try {
+      const r = await terminarServicio(sesion.token, servicio.id, metodo, nro);
+      setAbierto(false);
+      setAviso(r.monto > 0
+        ? `✅ Listo: ${soles(r.monto)} por ${metodo} ya está en la caja de SUMAQ.`
+        : '✅ Listo: servicio terminado.');
+      try { navigator.vibrate?.(150); } catch { /* sin vibración */ }
+      onHecho(metodo);
+    } catch (e: any) {
+      if (e instanceof ErrorSesion) { alSalir(); return; }
+      setError(e.message || 'No se pudo guardar. Revisa tu internet e intenta de nuevo.');
+    }
+    setEnviando(false);
+  };
+
+  return (
+    <div className="space-y-2">
+      {terminado && !abierto && (
+        <div className="rounded-xl bg-emerald-950/40 border border-emerald-800 p-3 flex items-center justify-between gap-2">
+          <p className="text-sm font-black text-emerald-300 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />Terminado · pagó con {servicio.metodo_pago || '—'}
+          </p>
+          <button onClick={abrir} className="text-[11px] font-bold text-[#8A9BB0] underline shrink-0">Cambiar</button>
+        </div>
+      )}
+      {!terminado && !abierto && (
+        <button onClick={abrir}
+          className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black flex items-center justify-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />Terminé el servicio
+        </button>
+      )}
+      {abierto && (
+        <div className="rounded-xl border border-emerald-800 bg-[#0A0E11] p-3 space-y-3">
+          <p className="text-sm font-black text-[#F0F4F8]">¿Cómo pagó el cliente?{cobrar > 0 && <span className="text-emerald-300"> {soles(cobrar)}</span>}</p>
+          <div className="grid grid-cols-2 gap-2">
+            {METODOS_PAGO.map(m => (
+              <button key={m} onClick={() => setMetodo(m)} aria-pressed={metodo === m}
+                className={`py-3 rounded-xl border text-sm font-black ${metodo === m ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'bg-[#181D22] border-[#2E3847] text-[#F0F4F8]'}`}>
+                <span className="mr-1">{ICONO_METODO[m]}</span>{m}
+              </button>
+            ))}
+          </div>
+          {error && <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded-xl p-2.5">{error}</p>}
+          <button onClick={confirmar} disabled={!metodo || enviando}
+            className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black disabled:opacity-40">
+            {enviando ? 'Guardando…' : metodo ? `Confirmar: ${cobrar > 0 ? `${soles(cobrar)} por ` : ''}${metodo}` : 'Elige cómo pagó'}
+          </button>
+          <button onClick={() => setAbierto(false)} disabled={enviando} className="w-full py-1.5 text-xs font-bold text-[#8A9BB0]">Cancelar</button>
+        </div>
+      )}
+      {aviso && <p className="text-xs font-bold text-emerald-300 bg-emerald-950/40 border border-emerald-900 rounded-xl p-2.5">{aviso}</p>}
+    </div>
+  );
+};
+
 /* ---------------------------------------------------------- Mis servicios */
 const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesion, alSalir }) => {
   const [fecha, setFecha] = useState(hoyLima());
@@ -284,7 +360,12 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
   const [error, setError] = useState('');
 
   const cargar = useCallback(async () => {
-    try { setError(''); setLista(await misServicios(sesion.token, fecha)); }
+    try {
+      setError('');
+      // Ordenados por turno (1er, 2do…): así el número coincide con el "Primer/Segundo servicio" de Caja
+      const filas = await misServicios(sesion.token, fecha);
+      setLista([...filas].sort((a, b) => ordenTurno(normalizarTurno(a.horario, a.hora_estimada)) - ordenTurno(normalizarTurno(b.horario, b.hora_estimada))));
+    }
     catch (e: any) { if (e instanceof ErrorSesion) alSalir(); else setError(e.message || 'No se pudo cargar'); }
   }, [sesion.token, fecha, alSalir]);
 
@@ -297,6 +378,10 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
   }, [cargar]);
 
   const esHoy = fecha === hoyLima();
+  // Se puede terminar (o corregir el pago) solo hoy o ayer, igual que en el servidor
+  const sePuedeTerminar = esHoy || fecha === sumarDias(hoyLima(), -1);
+  const marcarTerminado = (id: string, metodo: MetodoPagoOp) =>
+    setLista(l => l?.map(x => x.id === id ? { ...x, estado: 'COMPLETADO', metodo_pago: metodo } : x) || l);
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between bg-[#111418] border border-[#252D38] rounded-2xl p-2">
@@ -343,6 +428,10 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
             </div>
             {s.companeros?.length > 0 && <p className="text-xs text-[#8A9BB0] flex gap-1.5"><Users className="w-4 h-4 shrink-0" />Con: {s.companeros.join(', ')}</p>}
             {s.comentarios && <p className="text-xs text-amber-200 bg-amber-950/30 border border-amber-900/60 rounded-xl p-2.5">📝 {s.comentarios}</p>}
+            {sePuedeTerminar && (
+              <TerminarServicio sesion={sesion} servicio={s} nro={i + 1} cobrar={cobrar}
+                onHecho={m => marcarTerminado(s.id, m)} alSalir={alSalir} />
+            )}
           </div>
         );
       })}
