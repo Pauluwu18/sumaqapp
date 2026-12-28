@@ -407,6 +407,13 @@ const TerminarServicio: React.FC<{
   useEffect(() => { if (servicio.iniciado_at) setIniciado(servicio.iniciado_at); }, [servicio.iniciado_at]);
 
   useEffect(() => () => { if (vistaFoto) URL.revokeObjectURL(vistaFoto); }, [vistaFoto]);
+  // Con la ventana abierta, la lista de atrás no se mueve
+  useEffect(() => {
+    if (!abierto) return;
+    const antes = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = antes; };
+  }, [abierto]);
 
   const extra = Math.max(0, Math.round((Number(extraTxt.replace(',', '.')) || 0) * 100) / 100);
   const espPrecio = Math.round((Number(espPrecioTxt.replace(',', '.')) || 0) * 100) / 100;
@@ -487,10 +494,18 @@ const TerminarServicio: React.FC<{
         </div>
       )}
       {abierto && (
-        <div className="rounded-2xl border border-[#2E3847] bg-[#0A0E11] p-3.5 space-y-4">
-          <div>
+        // Ventana flotante: se abre encima de la lista y se cierra con Cancelar, la X o tocando afuera
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center"
+          role="dialog" aria-modal="true" aria-label="Reportar y finalizar servicio"
+          onClick={e => { if (e.target === e.currentTarget && !enviando) setAbierto(false); }}>
+        <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#2E3847] bg-[#0A0E11] p-4 space-y-4"
+          style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+          <div className="relative pr-10">
+            <button onClick={() => setAbierto(false)} disabled={enviando} aria-label="Cerrar"
+              className="absolute right-0 top-0 w-9 h-9 rounded-xl bg-[#181D22] border border-[#2E3847] text-[#8A9BB0] text-lg font-black">×</button>
             <p className="text-[10px] font-black tracking-[0.2em] text-[#00CED1]">REPORTE DE SERVICIO</p>
             <p className="text-base font-black text-[#F0F4F8]">{nombreServicio(nro)} · {operario}</p>
+            <p className="text-xs text-[#8A9BB0]">{servicio.cliente_nombre} · {servicio.distrito}</p>
             {iniciado && <p className="text-[11px] text-[#8A9BB0]">Empezaste a las {horaCorta(iniciado)}</p>}
           </div>
 
@@ -609,6 +624,7 @@ const TerminarServicio: React.FC<{
           </button>
           <button onClick={() => setAbierto(false)} disabled={enviando} className="w-full py-1.5 text-xs font-bold text-[#8A9BB0]">Cancelar</button>
         </div>
+        </div>
       )}
       {enviado && (
         <div className="rounded-xl bg-emerald-950/40 border border-emerald-900 p-3 space-y-2">
@@ -669,7 +685,7 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
         <div className="text-center py-10 text-[#8A9BB0] space-y-2">
           <Briefcase className="w-10 h-10 mx-auto opacity-50" />
           <p className="text-sm font-bold">No tienes servicios asignados {esHoy ? 'hoy' : 'este día'}</p>
-          <p className="text-xs">Cuando te asignen uno aparecerá aquí, con su botón <b>Reportar servicio</b>.</p>
+          <p className="text-xs">Cuando te asignen uno aparecerá aquí, con sus botones <b>Iniciar</b> y <b>Reportar y finalizar servicio</b>.</p>
         </div>
       )}
       {lista?.map((s, i) => {
@@ -771,11 +787,11 @@ export const OperarioApp: React.FC = () => {
 
   const a = info?.asistencia;
   const OPCIONES: { id: Exclude<Pantalla, 'menu'>; titulo: string; texto: string; Icon: React.FC<{ className?: string }> }[] = [
-    { id: 'servicios', titulo: 'Reportar servicio', texto: 'Foto del dinero, número de servicio y método de pago para enviar tu reporte.', Icon: Wallet },
+    { id: 'servicios', titulo: 'Mis servicios', texto: 'Tus servicios del día: inícialos y finalízalos con el pago, la espuma y la foto del dinero.', Icon: Wallet },
     { id: 'asistencia', titulo: 'Escanear QR', texto: a ? `Asistencia de hoy registrada a las ${horaLima(a.hora)}.` : 'Escanea el QR físico de la base para tu asistencia.', Icon: QrCode },
     { id: 'historial', titulo: 'Mis asistencias', texto: 'Consulta tus fechas y horas de llegada registradas.', Icon: CalendarCheck }
   ];
-  const TITULOS: Record<Exclude<Pantalla, 'menu'>, string> = { servicios: 'Reportar servicio', asistencia: 'Escanear QR', historial: 'Mis asistencias' };
+  const TITULOS: Record<Exclude<Pantalla, 'menu'>, string> = { servicios: 'Mis servicios', asistencia: 'Escanear QR', historial: 'Mis asistencias' };
   const tarjeta = 'w-full p-5 rounded-3xl bg-[#111418] border border-[#252D38] text-left space-y-2 active:scale-[0.99] transition';
 
   return (
