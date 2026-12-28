@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import {
   CalendarCheck, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock, LogOut, MapPin, Navigation,
-  QrCode, RefreshCw, Users, Wallet, Briefcase, AlertCircle, Truck
+  QrCode, RefreshCw, Users, Wallet, Briefcase, AlertCircle, Truck, Trophy
 } from 'lucide-react';
+import { MisLogros } from './MisLogros';
 import {
   ErrorSesion, FaltaCrearPin, FilaHistorial, METODOS_PAGO, MetodoPagoOp, ServicioOp, Sesion, Yo, crearPin, historial, login, logout,
   METODOS_PRINCIPALES, METODOS_OTROS, iniciarServicio, misServicios, registrar, subirFotoPago, terminarServicio, yo
@@ -758,7 +759,7 @@ export const OperarioApp: React.FC = () => {
   const [sesion, setSesion] = useState<Sesion | null>(() => {
     try { return JSON.parse(localStorage.getItem(CLAVE_SESION) || 'null'); } catch { return null; }
   });
-  type Pantalla = 'menu' | 'asistencia' | 'servicios' | 'historial';
+  type Pantalla = 'menu' | 'asistencia' | 'servicios' | 'logros' | 'historial';
   // Inicio como en la app SPLASH: un menú de tarjetas. Si llegó con el QR de la base, va directo a la asistencia.
   const [tab, setTab] = useState<Pantalla>(() => (new URLSearchParams(location.search).get('qr') ? 'asistencia' : 'menu'));
   const [info, setInfo] = useState<Yo | null>(null);
@@ -791,10 +792,11 @@ export const OperarioApp: React.FC = () => {
   const a = info?.asistencia;
   const OPCIONES: { id: Exclude<Pantalla, 'menu'>; titulo: string; texto: string; Icon: React.FC<{ className?: string }> }[] = [
     { id: 'servicios', titulo: 'Mis servicios', texto: 'Tus servicios del día: inícialos y finalízalos con el pago, la espuma y la foto del dinero.', Icon: Wallet },
+    { id: 'logros', titulo: 'Mis logros', texto: 'Tus servicios y puntos de la semana, con la hora de cada uno y si hubo descuentos.', Icon: Trophy },
     { id: 'asistencia', titulo: 'Escanear QR', texto: a ? `Asistencia de hoy registrada a las ${horaLima(a.hora)}.` : 'Escanea el QR físico de la base para tu asistencia.', Icon: QrCode },
     { id: 'historial', titulo: 'Mis asistencias', texto: 'Consulta tus fechas y horas de llegada registradas.', Icon: CalendarCheck }
   ];
-  const TITULOS: Record<Exclude<Pantalla, 'menu'>, string> = { servicios: 'Mis servicios', asistencia: 'Escanear QR', historial: 'Mis asistencias' };
+  const TITULOS: Record<Exclude<Pantalla, 'menu'>, string> = { servicios: 'Mis servicios', logros: 'Mis logros', asistencia: 'Escanear QR', historial: 'Mis asistencias' };
   const tarjeta = 'w-full p-5 rounded-3xl bg-[#111418] border border-[#252D38] text-left space-y-2 active:scale-[0.99] transition';
 
   return (
@@ -846,6 +848,7 @@ export const OperarioApp: React.FC = () => {
             <p className="text-lg font-black">{TITULOS[tab]}</p>
             {tab === 'asistencia' && <PantallaAsistencia sesion={sesion} info={info} recargar={recargar} alSalir={expirada} />}
             {tab === 'servicios' && <MisServicios sesion={sesion} alSalir={expirada} />}
+            {tab === 'logros' && <MisLogros sesion={sesion} alSalir={expirada} />}
             {tab === 'historial' && <Historial sesion={sesion} alSalir={expirada} />}
           </div>
         )}
