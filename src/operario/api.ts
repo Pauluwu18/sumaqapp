@@ -9,6 +9,8 @@ export interface ServicioOp {
   distrito: string; direccion: string; link_maps: string; referencia: string; servicio_detalle: string;
   precio_final: number; monto_extra: number; metodo_pago: string; estado: string; es_taxi: boolean;
   van: string; geo: string; comentarios: string; companeros: string[];
+  iniciado_at?: string | null; finalizado_at?: string | null;
+  espuma?: { cantidad: number; precio: number; metodo: string } | null;
 }
 export interface MiAsistencia { hora: string; tardanza: boolean; origen: string }
 export interface Yo { nombre: string; hoy: string; asistencia: MiAsistencia | null }
@@ -21,9 +23,10 @@ const call = async <T>(fn: string, args: Record<string, unknown>): Promise<T> =>
   if (error) {
     if (/SESION_INVALIDA/.test(error.message)) throw new ErrorSesion('Tu sesión venció. Ingresa de nuevo.');
     if (/QR_INVALIDO/.test(error.message)) throw new Error('Este QR ya no es válido. Pide el QR vigente.');
-    if (fn === 'op_terminar_servicio') {
+    if (fn === 'op_terminar_servicio' || fn === 'op_iniciar_servicio') {
       if (/METODO_INVALIDO/.test(error.message)) throw new Error('Elige cómo pagó el cliente.');
       if (/EXTRA_INVALIDO/.test(error.message)) throw new Error('Revisa el extra cobrado.');
+      if (/ESPUMA_INVALIDA/.test(error.message)) throw new Error('Revisa la venta de espuma: cantidad y precio.');
       if (/SERVICIO_NO_ENCONTRADO/.test(error.message)) throw new Error('Este servicio ya no está asignado a ti. Actualiza la lista.');
       if (/SERVICIO_CANCELADO/.test(error.message)) throw new Error('Este servicio fue cancelado.');
       if (/FUERA_DE_FECHA/.test(error.message)) throw new Error('Solo puedes terminar servicios de hoy o de ayer.');
@@ -57,16 +60,27 @@ export const registrar = (token: string, qr: string) => call<{ estado: 'OK' | 'Y
 export const historial = (token: string) => call<FilaHistorial[]>('op_historial', { p_token: token, p_desde: null });
 export const misServicios = (token: string, fecha: string) => call<ServicioOp[]>('op_mis_servicios', { p_token: token, p_fecha: fecha });
 
-export const METODOS_PAGO = ['Yape', 'Plin', 'Efectivo', 'Transferencia', 'Tarjeta', 'Link'] as const;
+/** Los tres de siempre primero; los demás quedan en "Otros métodos" */
+export const METODOS_PRINCIPALES = ['Efectivo', 'Yape Andrea', 'Yape Shogui'] as const;
+export const METODOS_OTROS = ['Plin', 'Transferencia', 'Tarjeta', 'Link', 'Yape'] as const;
+export const METODOS_PAGO = [...METODOS_PRINCIPALES, ...METODOS_OTROS] as const;
 export type MetodoPagoOp = typeof METODOS_PAGO[number];
-export interface ResultadoTerminar { estado: 'COMPLETADO'; metodo_pago: string; monto: number; extra: number; corregido: boolean }
-export interface DatosTerminar { metodo: MetodoPagoOp; nro: number; extra: number | null; fotoUrl: string; observacion: string }
+export interface ResultadoTerminar { estado: 'COMPLETADO'; metodo_pago: string; monto: number; extra: number; espuma: number; corregido: boolean }
+export interface DatosTerminar {
+  metodo: MetodoPagoOp; nro: number; extra: number | null; fotoUrl: string; observacion: string;
+  espuma: { cantidad: number; precio: number; metodo: MetodoPagoOp } | null;
+}
 /** Marca el servicio como terminado con el método de pago; el cobro entra solo a Caja */
 export const terminarServicio = (token: string, servicio: string, d: DatosTerminar) =>
   call<ResultadoTerminar>('op_terminar_servicio', {
     p_token: token, p_servicio: servicio, p_metodo: d.metodo, p_nro: d.nro,
-    p_extra: d.extra, p_foto_url: d.fotoUrl, p_observacion: d.observacion
+    p_extra: d.extra, p_foto_url: d.fotoUrl, p_observacion: d.observacion,
+    p_espuma_cant: d.espuma?.cantidad || 0, p_espuma_precio: d.espuma?.precio || 0, p_espuma_metodo: d.espuma?.metodo || null
   });
+
+/** Guarda la hora en que el operario empezó el servicio */
+export const iniciarServicio = (token: string, servicio: string) =>
+  call<{ iniciado_at: string }>('op_iniciar_servicio', { p_token: token, p_servicio: servicio });
 
 /** Sube la foto del billete o comprobante al mismo lugar que usa Caja; devuelve su URL pública */
 export const subirFotoPago = async (foto: Blob, fecha: string, servicioId: string): Promise<string> => {
