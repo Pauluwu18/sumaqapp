@@ -350,9 +350,9 @@ const compartirReporte = async (texto: string, foto: Blob | null) => {
       if (foto && Capacitor.isPluginAvailable('Filesystem')) {
         const { Filesystem, Directory } = await import('@capacitor/filesystem');
         const f = await Filesystem.writeFile({ path: `reporte_${Date.now()}.jpg`, data: await aBase64(foto), directory: Directory.Cache });
-        await Share.share({ text: texto, files: [f.uri], dialogTitle: 'Enviar reporte' });
+        await Share.share({ text: texto, files: [f.uri], dialogTitle: 'Enviar al grupo SUMAQ | TRABAJO' });
       } else {
-        await Share.share({ text: texto, dialogTitle: 'Enviar reporte' });
+        await Share.share({ text: texto, dialogTitle: 'Enviar al grupo SUMAQ | TRABAJO' });
       }
       return;
     }
@@ -460,6 +460,8 @@ const TerminarServicio: React.FC<{
       setEnviado({ texto, foto: sellada, monto: r.monto, metodo: etiquetaMetodo(metodo), espuma: Number(r.espuma) || 0 });
       try { navigator.vibrate?.(150); } catch { /* sin vibración */ }
       onHecho(metodo, Number(r.extra) || 0);
+      // Como en SPLASH: al finalizar se abre WhatsApp con el reporte y la foto para mandarlo al grupo
+      compartirReporte(texto, sellada);
     } catch (e: any) {
       if (e instanceof ErrorSesion) { alSalir(); return; }
       setError(e.message || 'No se pudo enviar. Revisa tu internet e intenta de nuevo.');
@@ -614,6 +616,7 @@ const TerminarServicio: React.FC<{
             <pre className="whitespace-pre-wrap font-sans text-sm text-[#C9D4E0] bg-[#181D22] border border-[#2E3847] rounded-xl p-3">{texto}</pre>
           </div>
 
+          <p className="text-[11px] text-[#8A9BB0]">Al finalizar se abre WhatsApp con el reporte y la foto: elige el grupo <b className="text-[#F0F4F8]">SUMAQ | TRABAJO</b> y envíalo.</p>
           {avisoSinFoto && !foto && (
             <p className="text-xs font-bold text-amber-200 bg-amber-950/40 border border-amber-800 rounded-xl p-2.5">⚠️ No pusiste foto del billete o comprobante. Toca Finalizar servicio otra vez para enviarlo sin foto.</p>
           )}
@@ -633,7 +636,7 @@ const TerminarServicio: React.FC<{
             {enviado.espuma > 0 ? ` La espuma (S/ ${montoTxt(enviado.espuma)}) también.` : ''}
           </p>
           <button onClick={() => compartirReporte(enviado.texto, enviado.foto)}
-            className="w-full py-2.5 rounded-xl bg-[#25D366] text-slate-950 text-sm font-black">📤 Enviar también por WhatsApp</button>
+            className="w-full py-2.5 rounded-xl bg-[#25D366] text-slate-950 text-sm font-black">📤 Volver a enviar al grupo SUMAQ | TRABAJO</button>
         </div>
       )}
     </div>
