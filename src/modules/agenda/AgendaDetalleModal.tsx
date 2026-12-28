@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { X, MapPin, Phone, Clock, Users, Car, Edit3, Share2, Tag, MessageSquare, Navigation, Trash2, ChevronDown } from 'lucide-react';
+import { X, MapPin, Phone, Clock, Users, Car, Edit3, Share2, Tag, MessageSquare, Navigation, Trash2, ChevronDown, MinusCircle } from 'lucide-react';
+import { soles, type DescuentoAplicado } from '../../utils/descuentos';
 import { ServicioAgenda, Operario, Vehiculo } from '../../types';
 import { updateServicioOperario, updateServicioMovilidad, updateServicioMontoExtra } from '../../integrations/supabase-main/services';
 import type { Etiqueta } from '../../integrations/supabase-main/etiquetas';
@@ -19,12 +20,15 @@ interface Props {
   /** Taxi ya registrado en Caja para este servicio y acción para registrar uno */
   taxi?: number;
   onTaxi?: (s: ServicioAgenda) => void;
+  /** Descuentos al operario ligados a este servicio y acción para aplicar uno */
+  descuentos?: DescuentoAplicado[];
+  onDescuento?: (s: ServicioAgenda) => void;
 }
 
 const nombreOp = (o: Operario) => o.nombre_completo || `${o.nombres} ${o.apellidos || ''}`.trim();
 
 /** Ventana flotante con toda la información del servicio y quiénes irán. Se abre al tocar la tarjeta. */
-export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisponibles, vehiculosDisponibles, etiquetas, onClose, onEdit, onShare, onEtiquetar, onCancel, taxi = 0, onTaxi }) => {
+export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisponibles, vehiculosDisponibles, etiquetas, onClose, onEdit, onShare, onEtiquetar, onCancel, taxi = 0, onTaxi, descuentos = [], onDescuento }) => {
   const [opSel, setOpSel] = useState<string | null>(null); // null = sin cambios en esta ventana
   const [vanSel, setVanSel] = useState<string | null>(null);
   const [extra, setExtra] = useState(s.monto_extra ? String(s.monto_extra) : '');
@@ -159,6 +163,15 @@ export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisp
             </>
           ))}
           {s.comentarios && fila(<MessageSquare className="w-4 h-4" />, 'Observaciones', <span className="text-amber-300 font-medium whitespace-pre-wrap">{s.comentarios}</span>)}
+          {descuentos.length > 0 && fila(<MinusCircle className="w-4 h-4" />, 'Nota: descuento al operario', (
+            <ul className="space-y-0.5">
+              {descuentos.map(d => (
+                <li key={d.id} className="text-rose-300">
+                  <span className="font-mono font-black">−{soles(d.monto)}</span> · {d.razon}{d.operario ? <span className="text-[#8A9BB0] font-medium"> ({d.operario.split(' ')[0]})</span> : null}
+                </li>
+              ))}
+            </ul>
+          ))}
 
           <div className="flex flex-wrap items-center gap-1.5">
             {etiquetas.map(et => (
@@ -176,6 +189,16 @@ export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisp
               className="w-full py-2.5 rounded-xl bg-amber-950/40 border border-amber-800 text-amber-300 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Car className="w-4 h-4" /> {taxi > 0 ? `Taxi: S/ ${formatMontoSoles(taxi)} · registrar otro` : 'Registrar taxi'}
+            </button>
+          )}
+
+          {onDescuento && (
+            <button
+              type="button"
+              onClick={() => onDescuento(s)}
+              className="w-full py-2.5 rounded-xl bg-rose-950/40 border border-rose-800 text-rose-300 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <MinusCircle className="w-4 h-4" /> {descuentos.length ? 'Aplicar otro descuento' : 'Descuento al operario (tardanza, daño…)'}
             </button>
           )}
 

@@ -20,6 +20,7 @@ import type { FiltroEstados } from './reporteSemanalCore';
 import { useEsEscritorio } from '../../utils/useMediaQuery';
 import { SueldosSemana } from './SueldosSemana';
 import { VentasEspuma } from './VentasEspuma';
+import { leerReglasDescuento } from '../../utils/descuentos';
 
 interface CajaViewProps {
   usuario: string;
@@ -39,7 +40,6 @@ const CATEGORIA_DE_ATAJO: Record<string, CategoriaExcel> = {
   Descuento: 'DESCUENTO',
   Tardanza: 'DESCUENTO'
 };
-const MOTIVOS_DESCUENTO = ['Tardanza', 'Falta', 'Daño', 'Mala atención', 'Uniforme'];
 const MONTOS = [20, 30, 50, 80, 100, 120, 150, 200];
 const METODOS = ['Efectivo', 'Yape', 'Plin', 'Transferencia', 'Tarjeta', 'Link'];
 
@@ -96,6 +96,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
   const [concepto, setConcepto] = useState('');
   const [categoria, setCategoria] = useState<CategoriaExcel | ''>('');
   const [nroServicio, setNroServicio] = useState(1);
+  const [nroDescuento, setNroDescuento] = useState(0); // 0 = descuento del día, sin servicio
   const [generandoSemanal, setGenerandoSemanal] = useState(false);
   const [semanalAbierto, setSemanalAbierto] = useState(false);
   const [semFecha, setSemFecha] = useState(fechaLocalHoy());
@@ -247,6 +248,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
     setConcepto('');
     setCategoria('');
     setNroServicio(1);
+    setNroDescuento(0);
     setMetodo('Efectivo');
     setFotoOriginal(null);
   };
@@ -272,7 +274,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
         tipo,
         monto: Math.round(valor * 100) / 100,
         operario: operario.trim(),
-        concepto: armarConcepto(textoConcepto, cat?.id, cat?.porServicio ? nroServicio : undefined),
+        concepto: armarConcepto(textoConcepto, cat?.id, cat?.porServicio ? nroServicio : cat?.id === 'DESCUENTO' && nroDescuento ? nroDescuento : undefined),
         metodo_pago: metodo,
         foto_url: '',
         tiene_foto: false,
@@ -542,9 +544,23 @@ export const CajaView: React.FC<CajaViewProps> = ({ usuario, onNotify }) => {
               <div className="space-y-1">
                 <span className="text-[11px] font-bold text-[#8A9BB0]">Motivo del descuento</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {MOTIVOS_DESCUENTO.map(mo => (
-                    <button key={mo} type="button" onClick={() => setConcepto(`Descuento por ${mo.toLowerCase()}`)} className={pillCls(concepto === `Descuento por ${mo.toLowerCase()}`)}>
-                      {mo}
+                  {leerReglasDescuento().motivos.map(mo => (
+                    <button
+                      key={mo.id}
+                      type="button"
+                      onClick={() => { setConcepto(`Descuento por ${mo.nombre.toLowerCase()}`); if (mo.monto > 0) setMonto(String(mo.monto)); }}
+                      className={pillCls(concepto === `Descuento por ${mo.nombre.toLowerCase()}`)}
+                    >
+                      {mo.nombre}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] font-bold text-[#8A9BB0]">¿En qué servicio del día? <span className="font-medium">(sale como nota en ese servicio)</span></span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => setNroDescuento(0)} className={pillCls(nroDescuento === 0)}>Del día</button>
+                  {[1, 2, 3, 4, 5, 6].map(n => (
+                    <button key={n} type="button" onClick={() => setNroDescuento(n)} className={pillCls(nroDescuento === n)}>
+                      {n}°
                     </button>
                   ))}
                 </div>

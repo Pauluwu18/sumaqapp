@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Clock, Download, KeyRound, Printer, RefreshCw, Trash2, UserCheck, AlertCircle, Check } from 'lucide-react';
-import { Operario } from '../../types';
+import { Operario, ServicioAgenda } from '../../types';
+import { fetchServiciosPorFecha, getServiciosCacheadosPorFecha } from '../../integrations/supabase-main/services';
+import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../../integrations/supabase-main/caja';
+import { claveOperario, nombreOperario } from '../../utils/taxiServicio';
+import { MOTIVO_TARDANZA, aDescuento, esDescuento, primerServicioDelOperario, soles } from '../../utils/descuentos';
+import { DescuentoModal } from '../agenda/DescuentoModal';
 import {
   Asistencia, AccesoOperario, URL_APP_OPERARIO, borrarAsistencia, guardarAcceso, resetearPin, guardarHoraLimite, horaLima, hoyLima,
   listarAccesos, listarAsistencias, marcarAsistencia, obtenerHoraLimite, obtenerTokenQR, rotarQR, urlDelQR
@@ -21,6 +26,10 @@ export const AsistenciaView: React.FC<{ personas: Operario[] }> = ({ personas })
   const [editAcceso, setEditAcceso] = useState<string | null>(null);
   const [dniIn, setDniIn] = useState('');
   const [pinIn, setPinIn] = useState('');
+  // Para aplicar el descuento por tardanza al primer servicio del día del operario
+  const [serviciosDia, setServiciosDia] = useState<ServicioAgenda[]>(() => getServiciosCacheadosPorFecha(hoyLima()));
+  const [movsDia, setMovsDia] = useState<MovimientoCaja[]>(() => getMovimientosCacheados(hoyLima()));
+  const [descontar, setDescontar] = useState<Operario | null>(null);
 
   const activos = personas.filter(p => p.estado === 'ACTIVO');
 
@@ -44,6 +53,18 @@ export const AsistenciaView: React.FC<{ personas: Operario[] }> = ({ personas })
   }, [fecha]);
 
   useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => {
+    let vivo = true;
+    setServiciosDia(getServiciosCacheadosPorFecha(fecha));
+    setMovsDia(getMovimientosCacheados(fecha));
+    fetchServiciosPorFecha(fecha).then(l => vivo && setServiciosDia(l)).catch(() => {});
+    const cargarMovs = () => fetchMovimientos(fecha).then(l => vivo && setMovsDia(l)).catch(() => {});
+    cargarMovs();
+    const quitar = suscribirCaja(cargarMovs);
+    return () => { vivo = false; quitar(); };
+  }, [fecha]);
+  const descuentosDe = (p: Operario) =>
+    movsDia.filter(m => esDescuento(m) && claveOperario(m.operario) === claveOperario(nombreOperario(p))).map(aDescuento);
   useEffect(() => {
     cargarDia();
     const t = setInterval(cargarDia, 15000);
@@ -135,8 +156,16 @@ export const AsistenciaView: React.FC<{ personas: Operario[] }> = ({ personas })
                     {horaLima(a.hora)} · {a.tardanza ? 'Tardanza' : 'Puntual'} · {a.origen === 'QR' ? 'QR' : 'Manual'}
                   </p>
                 ) : <p className="text-[11px] text-[#8A9BB0]">Sin registrar</p>}
+                {descuentosDe(p).map(d => (
+                  <p key={d.id} className="text-[11px] font-bold text-rose-400">Descuento −{soles(d.monto)} · {d.razon}</p>
+                ))}
               </div>
               <div className="flex gap-1.5 shrink-0">
+                {a?.tardanza && (
+                  <button onClick={() => setDescontar(p)} className="px-2.5 py-1.5 rounded-lg bg-rose-950/50 border border-rose-800 text-[11px] font-bold text-rose-300">
+                    {descuentosDe(p).length ? 'Otro desc.' : 'Descontar'}
+                  </button>
+                )}
                 <button onClick={() => marcarManual(p)} className="px-2.5 py-1.5 rounded-lg bg-[#0A0E11] border border-[#2E3847] text-[11px] font-bold text-sky-300">{a ? 'Corregir' : 'Marcar'}</button>
                 {a && (
                   <button onClick={() => window.confirm('¿Quitar esta asistencia?') && tryDo(async () => { await borrarAsistencia(a.id); await cargarDia(); })}
@@ -147,6 +176,27 @@ export const AsistenciaView: React.FC<{ personas: Operario[] }> = ({ personas })
           );
         })}
       </div>
+
+      {descontar && (() => {
+        const servicio = primerServicioDelOperario(descontar.id, serviciosDia);
+        return (
+          <DescuentoModal
+            servicio={servicio}
+            serviciosDelDia={serviciosDia}
+            operarios={personas}
+            fecha={fecha}
+            operarioInicial={descontar.id}
+            motivoInicial={MOTIVO_TARDANZA}
+            yaAplicados={descuentosDe(descontar)}
+            onClose={() => setDescontar(null)}
+            onGuardado={mov => {
+              setDescontar(null);
+              setMovsDia(l => [...l.filter(m => m.id !== mov.id), mov]);
+              ok('Descuento guardado en Caja');
+            }}
+          />
+        );
+      })()}
 
       {/* Accesos */}
       <div className="rounded-2xl border border-[#252D38] bg-[#111418] p-4 space-y-2.5">
