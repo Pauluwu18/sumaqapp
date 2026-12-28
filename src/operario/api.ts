@@ -89,3 +89,33 @@ export const subirFotoPago = async (foto: Blob, fecha: string, servicioId: strin
   if (error) throw new Error('No se pudo subir la foto. Revisa tu internet.');
   return sb.storage.from('caja-fotos').getPublicUrl(path).data.publicUrl;
 };
+
+// ------------------------------------------------------------- Mis logros
+export interface ServicioLogro {
+  id: string; fecha: string; horario: string; hora_estimada: string; orden: number;
+  cliente_nombre: string; distrito: string; servicio_detalle: string; precio_final: number; estado: string;
+  /** Puntos puestos a mano en la agenda ([PTS:n]); null = se calculan por el precio */
+  puntos_manual: string | null;
+  /** true si los puntos son suyos (es el operario asignado, el primero) */
+  principal: boolean;
+  inicio: string | null; fin: string | null;
+  /** inicio/fin = iniciado_at/finalizado_at del servicio. Hora "HH:MM" del cobro en Caja (para servicios terminados antes de guardar la hora de fin) */
+  hora_caja: string | null;
+}
+export interface DescuentoLogro { fecha: string; monto: number; concepto: string }
+export interface DatosLogros { servicios: ServicioLogro[]; descuentos: DescuentoLogro[]; asistencias: FilaHistorial[] }
+
+const llamarLogros = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+  try {
+    return await call<T>(fn, args);
+  } catch (e: any) {
+    if (e instanceof ErrorSesion) throw e;
+    const m = String(e?.message || '');
+    if (/activado|does not exist|Could not find the function/i.test(m)) throw new Error('Mis logros aún no está activado. Avisa a la oficina.');
+    throw e;
+  }
+};
+
+/** Servicios, descuentos y asistencias del operario entre dos fechas (máx. 7 días) */
+export const misLogros = (token: string, desde: string, hasta: string) =>
+  llamarLogros<DatosLogros>('op_mis_logros', { p_token: token, p_desde: desde, p_hasta: hasta });
