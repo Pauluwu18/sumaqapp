@@ -3,11 +3,14 @@ import { RefreshCw } from 'lucide-react';
 
 // =========================================================================
 // Aviso de versión nueva: cada pocos minutos (y al volver a la app) se mira /version.json.
-// Si se publicó una versión nueva, aparece "Actualizar" abajo; al tocarlo se limpia lo guardado
-// y se abre la versión nueva. Así no hace falta recargar a mano en la PC ni en el celular.
+// Si se publicó una versión nueva, sale una ventana emergente en medio de la pantalla con
+// "Actualizar ahora": al tocarlo se limpia lo guardado y se recarga la agenda con la versión nueva.
+// "Más tarde" la esconde unos minutos (por si se está escribiendo algo). Sirve en la PC y en la APK.
 // =========================================================================
 
 const CADA_MS = 3 * 60 * 1000;
+// Si la persona toca "Más tarde", la ventana vuelve a salir pasado este tiempo
+const POSPONER_MS = 10 * 60 * 1000;
 
 const versionPublicada = async (): Promise<string | null> => {
   try {
@@ -36,6 +39,9 @@ export const actualizarAhora = async (id?: string) => {
 
 export const AvisoActualizacion: React.FC = () => {
   const [nueva, setNueva] = useState<string | null>(null);
+  const [pospuestoHasta, setPospuestoHasta] = useState(0);
+  const [actualizando, setActualizando] = useState(false);
+  const [, setReloj] = useState(0);
 
   useEffect(() => {
     if (import.meta.env.DEV) return;
@@ -43,6 +49,8 @@ export const AvisoActualizacion: React.FC = () => {
     const revisar = async () => {
       const id = await versionPublicada();
       if (vivo && id && id !== __BUILD_ID__) setNueva(id);
+      // Vuelve a pintar para que la ventana reaparezca cuando se acaba el "Más tarde"
+      if (vivo) setReloj(n => n + 1);
     };
     revisar();
     const t = window.setInterval(revisar, CADA_MS);
@@ -57,20 +65,47 @@ export const AvisoActualizacion: React.FC = () => {
     };
   }, []);
 
-  if (!nueva) return null;
+  if (!nueva || Date.now() < pospuestoHasta) return null;
+
+  const actualizar = () => {
+    setActualizando(true);
+    actualizarAhora(nueva);
+  };
+
   return (
-    <div className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[200] w-[min(92vw,380px)] p-3 rounded-2xl bg-[#181D22] border border-[#00CED1]/60 shadow-2xl shadow-black/60 flex items-center gap-3">
-      <div className="flex-1 min-w-0">
-        <p className="text-xs font-black text-[#F0F4F8]">Hay una versión nueva de la app</p>
-        <p className="text-[11px] text-[#8A9BB0]">Guarda lo que estés escribiendo y toca Actualizar.</p>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="aviso-actualizacion-titulo"
+      className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 backdrop-blur-sm p-5"
+    >
+      <div className="w-full max-w-[360px] rounded-3xl bg-[#181D22] border border-[#00CED1]/50 shadow-2xl shadow-black/70 p-6 text-center">
+        <div className="mx-auto mb-4 w-14 h-14 rounded-2xl bg-[#00CED1]/15 border border-[#00CED1]/40 flex items-center justify-center">
+          <RefreshCw className={`w-7 h-7 text-[#00CED1] ${actualizando ? 'animate-spin' : ''}`} />
+        </div>
+        <p id="aviso-actualizacion-titulo" className="text-lg font-black text-[#F0F4F8]">Hay una versión nueva de la agenda</p>
+        <p className="mt-2 text-sm text-[#8A9BB0]">
+          Toca <span className="font-bold text-[#F0F4F8]">Actualizar ahora</span> para recargar la agenda con los últimos cambios.
+          Si estás escribiendo algo, guárdalo primero.
+        </p>
+        <button
+          type="button"
+          onClick={actualizar}
+          disabled={actualizando}
+          className="mt-5 w-full py-3 rounded-2xl bg-[#00CED1] text-slate-950 text-sm font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+        >
+          <RefreshCw className={`w-4 h-4 ${actualizando ? 'animate-spin' : ''}`} />
+          {actualizando ? 'Actualizando…' : 'Actualizar ahora'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setPospuestoHasta(Date.now() + POSPONER_MS)}
+          disabled={actualizando}
+          className="mt-2 w-full py-2.5 rounded-2xl text-sm font-bold text-[#8A9BB0] hover:text-[#F0F4F8] cursor-pointer"
+        >
+          Más tarde
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={() => actualizarAhora(nueva)}
-        className="shrink-0 px-3 py-2 rounded-xl bg-[#00CED1] text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
-      >
-        <RefreshCw className="w-4 h-4" /> Actualizar
-      </button>
     </div>
   );
 };
