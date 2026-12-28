@@ -14,17 +14,16 @@
 -- Nombre del operario tal como lo pone la agenda en Caja (sus nombres, no el nombre completo)
 CREATE OR REPLACE FUNCTION op_nombre_caja(p_op TEXT) RETURNS TEXT
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
-DECLARE v_cargo TEXT; v_nombre TEXT; v_nombres TEXT; v_nom TEXT; v_ape TEXT;
+DECLARE v_cargo TEXT; v_nombre TEXT; v_nom TEXT; v_ape TEXT;
 BEGIN
-  SELECT COALESCE(cargo, ''), btrim(regexp_replace(COALESCE(nombre, ''), '\s+', ' ', 'g')), btrim(COALESCE(nombres, ''))
-    INTO v_cargo, v_nombre, v_nombres
+  SELECT COALESCE(cargo, ''), btrim(regexp_replace(COALESCE(nombre, ''), '\s+', ' ', 'g'))
+    INTO v_cargo, v_nombre
     FROM operarios WHERE id::text = p_op;
   v_nom := btrim(COALESCE(substring(v_cargo from '\[NOM:([^\]]+)\]'), ''));
   v_ape := btrim(COALESCE(substring(v_cargo from '\[APE:([^\]]+)\]'), ''));
   IF v_nom <> '' THEN RETURN v_nom; END IF;
   IF v_ape <> '' AND v_nombre <> '' THEN RETURN btrim(replace(v_nombre, v_ape, '')); END IF;
-  IF v_nombre <> '' THEN RETURN split_part(v_nombre, ' ', 1); END IF;
-  RETURN COALESCE(v_nombres, '');
+  RETURN split_part(COALESCE(v_nombre, ''), ' ', 1);
 END $$;
 
 DROP FUNCTION IF EXISTS op_terminar_servicio(TEXT, TEXT, TEXT, INT);
