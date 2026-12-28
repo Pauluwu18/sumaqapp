@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import {
   ErrorSesion, FaltaCrearPin, FilaHistorial, METODOS_PAGO, MetodoPagoOp, ServicioOp, Sesion, Yo, crearPin, historial, login, logout,
-  misServicios, registrar, subirFotoPago, terminarServicio, yo
+  METODOS_PRINCIPALES, METODOS_OTROS, iniciarServicio, misServicios, registrar, subirFotoPago, terminarServicio, yo
 } from './api';
 import { Capacitor } from '@capacitor/core';
 import { normalizarTurno, ordenTurno } from '../utils/businessRules';
@@ -283,8 +283,10 @@ const PantallaAsistencia: React.FC<{ sesion: Sesion; info: Yo | null; recargar: 
 /* ------------------------------------------- Reportar servicio con su pago */
 // Mismo flujo que el reporte de la app SPLASH: método obligatorio, extra opcional, foto del billete
 // o comprobante, observación entre paréntesis y vista previa del mensaje para el grupo.
-const INFO_METODO: Record<MetodoPagoOp, { icono?: string; emoji?: string; fondo: string }> = {
-  Yape: { icono: './pagos/yape.png', fondo: 'bg-[#742284]' },
+const INFO_METODO: Record<MetodoPagoOp, { icono?: string; emoji?: string; fondo: string; etiqueta?: string }> = {
+  'Yape Andrea': { icono: './pagos/yape.png', fondo: 'bg-[#742284]', etiqueta: 'Yape de Andrea' },
+  'Yape Shogui': { icono: './pagos/yape.png', fondo: 'bg-[#742284]', etiqueta: 'Yape de Shogui' },
+  Yape: { icono: './pagos/yape.png', fondo: 'bg-[#742284]', etiqueta: 'Yape (otro)' },
   Plin: { icono: './pagos/plin.png', fondo: 'bg-[#00C2CB]' },
   Efectivo: { emoji: '💵', fondo: 'bg-emerald-600' },
   Transferencia: { emoji: '🏦', fondo: 'bg-slate-600' },
@@ -296,10 +298,15 @@ const nombreServicio = (nro: number) => (ORDINAL_TXT[nro - 1] ? `${ORDINAL_TXT[n
 const montoTxt = (n: number) => (Math.round(n * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
 const limpiarObs = (t: string) => t.replace(/[()[\]]/g, '').trim().slice(0, 200);
 
-const textoReporte = (nro: number, operario: string, precio: number, extra: number, metodo: string, obs: string) => {
+const etiquetaMetodo = (m: string) => INFO_METODO[m as MetodoPagoOp]?.etiqueta || m;
+const horaCorta = (iso?: string | null) => (iso ? horaLima(iso) : '');
+
+const textoReporte = (nro: number, operario: string, precio: number, extra: number, metodo: string, obs: string,
+  espuma: { cantidad: number; precio: number; metodo: string } | null) => {
   const l = [nombreServicio(nro), `OPERARIO: ${operario}`, `MONTO DEL SERVICIO: ${montoTxt(precio)}`];
   if (extra > 0) l.push(`EXTRA: ${montoTxt(extra)}`, `TOTAL COBRADO: ${montoTxt(precio + extra)}`);
-  l.push(`METODO: ${metodo || 'ELIGE EL MÉTODO'}`);
+  l.push(`METODO: ${metodo ? etiquetaMetodo(metodo).toUpperCase() : 'ELIGE EL MÉTODO'}`);
+  if (espuma) l.push(`ESPUMA: ${espuma.cantidad} x ${montoTxt(espuma.precio)} = ${montoTxt(espuma.cantidad * espuma.precio)} (${etiquetaMetodo(espuma.metodo)})`);
   if (obs) l.push(`(${obs})`);
   return l.join('\n');
 };
@@ -359,6 +366,20 @@ const compartirReporte = async (texto: string, foto: Blob | null) => {
   window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank');
 };
 
+const BotonMetodo: React.FC<{ m: MetodoPagoOp; activo: boolean; grande?: boolean; onClick: () => void }> = ({ m, activo, grande, onClick }) => {
+  const info = INFO_METODO[m];
+  return (
+    <button onClick={onClick} aria-pressed={activo}
+      className={`${grande ? 'p-3' : 'p-2.5'} rounded-xl border-2 flex items-center gap-2.5 text-left ${activo ? 'border-emerald-400 bg-emerald-950/40' : 'border-[#2E3847] bg-[#181D22]'}`}>
+      <span className={`${grande ? 'w-10 h-10' : 'w-9 h-9'} rounded-lg ${info.fondo} flex items-center justify-center overflow-hidden shrink-0`}>
+        {info.icono ? <img src={info.icono} alt="" className="w-full h-full object-cover" /> : <span className="text-lg">{info.emoji}</span>}
+      </span>
+      <span className={`${grande ? 'text-base' : 'text-sm'} font-black text-[#F0F4F8]`}>{info.etiqueta || m}</span>
+      {activo && <CheckCircle2 className="w-4 h-4 text-emerald-400 ml-auto" />}
+    </button>
+  );
+};
+
 const TerminarServicio: React.FC<{
   sesion: Sesion; servicio: ServicioOp; nro: number;
   onHecho: (metodo: MetodoPagoOp, extra: number) => void; alSalir: () => void;
@@ -375,18 +396,40 @@ const TerminarServicio: React.FC<{
   const [avisoSinFoto, setAvisoSinFoto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
-  const [enviado, setEnviado] = useState<{ texto: string; foto: Blob | null; monto: number; metodo: string } | null>(null);
+  const [enviado, setEnviado] = useState<{ texto: string; foto: Blob | null; monto: number; metodo: string; espuma: number } | null>(null);
+  const [verOtros, setVerOtros] = useState(false);
+  const [hayEspuma, setHayEspuma] = useState(false);
+  const [espCant, setEspCant] = useState(1);
+  const [espPrecioTxt, setEspPrecioTxt] = useState('15');
+  const [espMetodo, setEspMetodo] = useState<MetodoPagoOp | null>(null);
+  const [iniciado, setIniciado] = useState<string | null>(servicio.iniciado_at || null);
+  const [iniciando, setIniciando] = useState(false);
+  useEffect(() => { if (servicio.iniciado_at) setIniciado(servicio.iniciado_at); }, [servicio.iniciado_at]);
 
   useEffect(() => () => { if (vistaFoto) URL.revokeObjectURL(vistaFoto); }, [vistaFoto]);
 
   const extra = Math.max(0, Math.round((Number(extraTxt.replace(',', '.')) || 0) * 100) / 100);
-  const texto = textoReporte(nro, operario, precio, extra, metodo || '', limpiarObs(obs));
+  const espPrecio = Math.round((Number(espPrecioTxt.replace(',', '.')) || 0) * 100) / 100;
+  const espuma = hayEspuma && espCant > 0 && espPrecio > 0 ? { cantidad: espCant, precio: espPrecio, metodo: (espMetodo || metodo || 'Efectivo') as MetodoPagoOp } : null;
+  const texto = textoReporte(nro, operario, precio, extra, metodo || '', limpiarObs(obs), espuma);
+
+  const iniciar = async () => {
+    setIniciando(true); setError('');
+    try { setIniciado((await iniciarServicio(sesion.token, servicio.id)).iniciado_at); }
+    catch (e: any) { if (e instanceof ErrorSesion) { alSalir(); return; } setError(e.message || 'No se pudo guardar la hora de inicio.'); }
+    setIniciando(false);
+  };
 
   const abrir = () => {
     setAbierto(true); setError(''); setEnviado(null); setAvisoSinFoto(false);
     setMetodo(terminado && (METODOS_PAGO as readonly string[]).includes(servicio.metodo_pago) ? servicio.metodo_pago as MetodoPagoOp : null);
     setExtraTxt(Number(servicio.monto_extra) > 0 ? String(servicio.monto_extra) : '');
     setObs(''); setFoto(null); setVistaFoto('');
+    const e = servicio.espuma;
+    const metodoPrevio = e && (METODOS_PAGO as readonly string[]).includes(e.metodo) ? e.metodo as MetodoPagoOp : null;
+    setHayEspuma(Boolean(e && e.cantidad > 0)); setEspCant(e?.cantidad || 1);
+    setEspPrecioTxt(e?.precio ? String(e.precio) : '15'); setEspMetodo(metodoPrevio);
+    setVerOtros(terminado && (METODOS_OTROS as readonly string[]).includes(servicio.metodo_pago));
   };
   const elegirFoto = (f?: File | null) => {
     if (!f) return;
@@ -395,18 +438,19 @@ const TerminarServicio: React.FC<{
 
   const enviar = async () => {
     if (!metodo) { setError('Elige cómo pagó el cliente. Efectivo solo si recibiste el dinero en la mano.'); return; }
+    if (hayEspuma && (!espuma || espCant > 20)) { setError('Revisa la venta de espuma: cantidad y precio.'); return; }
     if (!foto && !avisoSinFoto) { setAvisoSinFoto(true); return; }
     setEnviando(true); setError('');
     try {
       const ahora = new Date();
       const hora = ahora.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' });
       const sellada = foto
-        ? await sellarFoto(foto, `ENTRADA: S/ ${montoTxt(precio + extra)}`, `${nombreServicio(nro)} - ${metodo}`, `Operario: ${operario} | ${servicio.fecha} ${hora}`)
+        ? await sellarFoto(foto, `ENTRADA: S/ ${montoTxt(precio + extra)}`, `${nombreServicio(nro)} - ${etiquetaMetodo(metodo)}`, `Operario: ${operario} | ${servicio.fecha} ${hora}`)
         : null;
       const fotoUrl = sellada ? await subirFotoPago(sellada, servicio.fecha, servicio.id) : '';
-      const r = await terminarServicio(sesion.token, servicio.id, { metodo, nro, extra: extraTxt.trim() === '' ? null : extra, fotoUrl, observacion: limpiarObs(obs) });
+      const r = await terminarServicio(sesion.token, servicio.id, { metodo, nro, extra: extraTxt.trim() === '' ? null : extra, fotoUrl, observacion: limpiarObs(obs), espuma });
       setAbierto(false);
-      setEnviado({ texto, foto: sellada, monto: r.monto, metodo });
+      setEnviado({ texto, foto: sellada, monto: r.monto, metodo: etiquetaMetodo(metodo), espuma: Number(r.espuma) || 0 });
       try { navigator.vibrate?.(150); } catch { /* sin vibración */ }
       onHecho(metodo, Number(r.extra) || 0);
     } catch (e: any) {
@@ -422,22 +466,32 @@ const TerminarServicio: React.FC<{
       {terminado && !abierto && (
         <div className="rounded-xl bg-emerald-950/40 border border-emerald-800 p-3 flex items-center justify-between gap-2">
           <p className="text-sm font-black text-emerald-300 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />Reportado · {servicio.metodo_pago || '—'}
+            <CheckCircle2 className="w-4 h-4 shrink-0" />Finalizado{servicio.finalizado_at ? ` ${horaCorta(servicio.finalizado_at)}` : ''} · {etiquetaMetodo(servicio.metodo_pago) || '—'}
           </p>
           <button onClick={abrir} className="text-[11px] font-bold text-[#8A9BB0] underline shrink-0">Corregir</button>
         </div>
       )}
       {!terminado && !abierto && (
-        <button onClick={abrir}
-          className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black flex items-center justify-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />Reportar servicio
-        </button>
+        <div className="space-y-2">
+          {iniciado ? (
+            <p className="text-xs font-bold text-sky-300 bg-sky-950/40 border border-sky-900 rounded-xl p-2.5">▶ Empezaste a las {horaCorta(iniciado)}</p>
+          ) : (
+            <button onClick={iniciar} disabled={iniciando}
+              className="w-full py-3 rounded-xl bg-sky-600 text-white text-sm font-black disabled:opacity-50">{iniciando ? 'Guardando…' : '▶ Iniciar servicio'}</button>
+          )}
+          <button onClick={abrir}
+            className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />Reportar y finalizar servicio
+          </button>
+          {error && <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded-xl p-2.5">{error}</p>}
+        </div>
       )}
       {abierto && (
         <div className="rounded-2xl border border-[#2E3847] bg-[#0A0E11] p-3.5 space-y-4">
           <div>
             <p className="text-[10px] font-black tracking-[0.2em] text-[#00CED1]">REPORTE DE SERVICIO</p>
             <p className="text-base font-black text-[#F0F4F8]">{nombreServicio(nro)} · {operario}</p>
+            {iniciado && <p className="text-[11px] text-[#8A9BB0]">Empezaste a las {horaCorta(iniciado)}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -455,22 +509,63 @@ const TerminarServicio: React.FC<{
           <div className="space-y-2">
             <p className="text-sm font-black text-[#F0F4F8]">Método de pago <span className="text-red-400">(obligatorio)</span></p>
             <p className="text-[11px] text-[#8A9BB0]">Elige <b className="text-[#F0F4F8]">Efectivo</b> solo si el dinero lo recibiste en la mano.</p>
-            <div className="grid grid-cols-2 gap-2">
-              {METODOS_PAGO.map(m => {
-                const info = INFO_METODO[m];
-                const activo = metodo === m;
-                return (
-                  <button key={m} onClick={() => { setMetodo(m); setError(''); }} aria-pressed={activo}
-                    className={`p-2.5 rounded-xl border-2 flex items-center gap-2.5 text-left ${activo ? 'border-emerald-400 bg-emerald-950/40' : 'border-[#2E3847] bg-[#181D22]'}`}>
-                    <span className={`w-9 h-9 rounded-lg ${info.fondo} flex items-center justify-center overflow-hidden shrink-0`}>
-                      {info.icono ? <img src={info.icono} alt="" className="w-full h-full object-cover" /> : <span className="text-lg">{info.emoji}</span>}
-                    </span>
-                    <span className="text-sm font-black text-[#F0F4F8]">{m}</span>
-                    {activo && <CheckCircle2 className="w-4 h-4 text-emerald-400 ml-auto" />}
-                  </button>
-                );
-              })}
+            <div className="grid grid-cols-1 gap-2">
+              {METODOS_PRINCIPALES.map(m => <BotonMetodo key={m} m={m} activo={metodo === m} grande onClick={() => { setMetodo(m); setError(''); }} />)}
             </div>
+            <button onClick={() => setVerOtros(v => !v)} className="text-xs font-bold text-[#8A9BB0] underline">{verOtros ? 'Ocultar otros métodos' : 'Otros métodos (Plin, transferencia, tarjeta, link)'}</button>
+            {verOtros && (
+              <div className="grid grid-cols-2 gap-2">
+                {METODOS_OTROS.map(m => <BotonMetodo key={m} m={m} activo={metodo === m} onClick={() => { setMetodo(m); setError(''); }} />)}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-black text-[#F0F4F8]">¿Vendiste espuma en este servicio?</p>
+            <div className="grid grid-cols-2 gap-2">
+              {[false, true].map(v => (
+                <button key={String(v)} onClick={() => setHayEspuma(v)} aria-pressed={hayEspuma === v}
+                  className={`py-2.5 rounded-xl border-2 text-sm font-black ${hayEspuma === v ? 'border-emerald-400 bg-emerald-950/40 text-[#F0F4F8]' : 'border-[#2E3847] bg-[#181D22] text-[#C9D4E0]'}`}>
+                  {v ? '🧴 Sí, vendí' : 'No'}
+                </button>
+              ))}
+            </div>
+            {hayEspuma && (
+              <div className="rounded-xl bg-[#181D22] border border-[#2E3847] p-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-[#C9D4E0]">Cantidad</span>
+                  <div className="flex items-center gap-3">
+                    <button onClick={() => setEspCant(c => Math.max(1, c - 1))} aria-label="Menos" className="w-9 h-9 rounded-lg bg-[#0A0E11] border border-[#2E3847] text-lg font-black">−</button>
+                    <span className="w-6 text-center text-lg font-black">{espCant}</span>
+                    <button onClick={() => setEspCant(c => Math.min(20, c + 1))} aria-label="Más" className="w-9 h-9 rounded-lg bg-[#0A0E11] border border-[#2E3847] text-lg font-black">+</button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-sm font-bold text-[#C9D4E0]">Precio por unidad</span>
+                  <div className="flex gap-2">
+                    {['15', '20'].map(v => (
+                      <button key={v} onClick={() => setEspPrecioTxt(v)}
+                        className={`px-3 py-2 rounded-lg border text-sm font-black ${espPrecioTxt === v ? 'border-emerald-400 bg-emerald-950/40' : 'border-[#2E3847] bg-[#0A0E11]'}`}>S/ {v}</button>
+                    ))}
+                    <input value={espPrecioTxt} onChange={e => setEspPrecioTxt(e.target.value.replace(/[^\d.,]/g, '').slice(0, 6))}
+                      inputMode="decimal" aria-label="Precio de la espuma" className="flex-1 min-w-0 bg-[#0A0E11] border border-[#2E3847] rounded-lg px-2 text-[#F0F4F8]" />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-sm font-bold text-[#C9D4E0]">¿Cómo te pagaron la espuma?</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {METODOS_PRINCIPALES.map(m => {
+                      const activo = (espMetodo || metodo) === m;
+                      return (
+                        <button key={m} onClick={() => setEspMetodo(m)}
+                          className={`py-2 rounded-lg border text-[11px] font-black ${activo ? 'border-emerald-400 bg-emerald-950/40' : 'border-[#2E3847] bg-[#0A0E11]'}`}>{etiquetaMetodo(m)}</button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <p className="text-xs text-emerald-300 font-bold">Total espuma: S/ {montoTxt(espCant * espPrecio)}. Entra a la caja como venta de espumadoras.</p>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -505,12 +600,12 @@ const TerminarServicio: React.FC<{
           </div>
 
           {avisoSinFoto && !foto && (
-            <p className="text-xs font-bold text-amber-200 bg-amber-950/40 border border-amber-800 rounded-xl p-2.5">⚠️ No pusiste foto del billete o comprobante. Toca Enviar otra vez para enviarlo sin foto.</p>
+            <p className="text-xs font-bold text-amber-200 bg-amber-950/40 border border-amber-800 rounded-xl p-2.5">⚠️ No pusiste foto del billete o comprobante. Toca Finalizar servicio otra vez para enviarlo sin foto.</p>
           )}
           {error && <p className="text-xs text-red-300 bg-red-950/40 border border-red-900 rounded-xl p-2.5">{error}</p>}
           <button onClick={enviar} disabled={enviando}
             className="w-full py-3.5 rounded-xl bg-[#00CED1] text-slate-950 text-base font-black disabled:opacity-50">
-            {enviando ? 'Enviando…' : 'Enviar'}
+            {enviando ? 'Enviando…' : '✅ Finalizar servicio'}
           </button>
           <button onClick={() => setAbierto(false)} disabled={enviando} className="w-full py-1.5 text-xs font-bold text-[#8A9BB0]">Cancelar</button>
         </div>
@@ -518,7 +613,8 @@ const TerminarServicio: React.FC<{
       {enviado && (
         <div className="rounded-xl bg-emerald-950/40 border border-emerald-900 p-3 space-y-2">
           <p className="text-xs font-bold text-emerald-300">
-            {enviado.monto > 0 ? `✅ Listo: S/ ${montoTxt(enviado.monto)} por ${enviado.metodo} ya está en la caja de SUMAQ.` : '✅ Listo: servicio reportado.'}
+            {enviado.monto > 0 ? `✅ Listo: S/ ${montoTxt(enviado.monto)} por ${enviado.metodo} ya está en la caja de SUMAQ.` : '✅ Listo: servicio finalizado.'}
+            {enviado.espuma > 0 ? ` La espuma (S/ ${montoTxt(enviado.espuma)}) también.` : ''}
           </p>
           <button onClick={() => compartirReporte(enviado.texto, enviado.foto)}
             className="w-full py-2.5 rounded-xl bg-[#25D366] text-slate-950 text-sm font-black">📤 Enviar también por WhatsApp</button>
@@ -556,7 +652,7 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
   // Se puede terminar (o corregir el pago) solo hoy o ayer, igual que en el servidor
   const sePuedeTerminar = esHoy || fecha === sumarDias(hoyLima(), -1);
   const marcarTerminado = (id: string, metodo: MetodoPagoOp, extra: number) =>
-    setLista(l => l?.map(x => x.id === id ? { ...x, estado: 'COMPLETADO', metodo_pago: metodo, monto_extra: extra } : x) || l);
+    setLista(l => l?.map(x => x.id === id ? { ...x, estado: 'COMPLETADO', metodo_pago: metodo, monto_extra: extra, finalizado_at: x.finalizado_at || new Date().toISOString() } : x) || l);
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between bg-[#111418] border border-[#252D38] rounded-2xl p-2">

@@ -29,7 +29,7 @@ import { lunesDeSemana, sumarDias } from './reporteSemanalCore';
 // =========================================================================
 
 const DIAS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-const METODOS = ['Efectivo', 'Yape', 'Plin'];
+const METODOS = ['Efectivo', 'Yape Andrea', 'Yape Shogui', 'Yape', 'Plin'];
 const soles = (n: number) => `S/ ${n.toFixed(2)}`;
 const sol = (n: number) => `S/ ${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const PRECIOS_RAPIDOS = [5, 15, 20];

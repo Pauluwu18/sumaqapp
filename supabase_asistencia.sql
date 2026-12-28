@@ -266,6 +266,12 @@ BEGIN
         'metodo_pago', s.metodo_pago,
         'estado', s.estado,
         'es_taxi', s.es_taxi,
+        'iniciado_at', s.iniciado_at,
+        'finalizado_at', s.finalizado_at,
+        'espuma', (SELECT jsonb_build_object('cantidad', COALESCE(substring(m.concepto from '\[#ESPUMA:(\d+)')::int, 0),
+                                             'precio', COALESCE(substring(m.concepto from '\[#ESPUMA:\d+:([\d.]+)')::numeric, 0),
+                                             'metodo', m.metodo_pago)
+                     FROM movimientos_caja m WHERE m.id = 'esp-' || s.id::text),
         'van', COALESCE(substring(s.comentarios from '\[VAN:([^\]]*)\]'), ''),
         'geo', COALESCE(substring(s.comentarios from '\[GEO:([^\]]*)\]'), ''),
         'comentarios', btrim(regexp_replace(COALESCE(s.comentarios, ''), '\[(VAN|OP|TEL2|GEO|PTS):[^\]]*\]', '', 'g')),
