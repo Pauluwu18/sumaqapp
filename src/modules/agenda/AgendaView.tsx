@@ -28,6 +28,8 @@ const MapaDia = React.lazy(() => import('./MapaDia').then(m => ({ default: m.Map
 import { calcularAlertas, EVENTO_AVISO, ponerAlDiaIngresos, eliminarServicio } from '../../utils/estadoAgenda';
 import { GastoTaxiModal } from './GastoTaxiModal';
 import { taxisPorServicio } from '../../utils/taxiServicio';
+import { DescuentoModal } from './DescuentoModal';
+import { descuentosPorServicio } from '../../utils/descuentos';
 import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../../integrations/supabase-main/caja';
 import type { BorradorAgenda } from '../../utils/agendaRapida';
 import { useEtiquetas } from '../../integrations/supabase-main/etiquetas';
@@ -71,6 +73,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [mapaAbierto, setMapaAbierto] = useState(false);
   const [idaAbierta, setIdaAbierta] = useState(false);
   const [taxiPara, setTaxiPara] = useState<ServicioAgenda | null>(null);
+  const [descuentoPara, setDescuentoPara] = useState<ServicioAgenda | null>(null);
 
   // Avisos cortos (ej. al terminar un servicio: ingreso a Caja y puntos del operario)
   const [aviso, setAviso] = useState('');
@@ -91,6 +94,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   useAtras(rapida, () => setRapida(false));
   useAtras(!!viendo, () => setViendo(null));
   useAtras(!!taxiPara, () => setTaxiPara(null));
+  useAtras(!!descuentoPara, () => setDescuentoPara(null));
 
   const [etiquetando, setEtiquetando] = useState<ServicioAgenda | 'gestion' | null>(null);
 
@@ -153,6 +157,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     return () => { vigente = false; quitar(); };
   }, [fecha]);
   const taxis = useMemo(() => taxisPorServicio(servicios, operarios, movimientos), [servicios, operarios, movimientos]);
+  // Descuentos al operario (Caja, casilla Descuento con N° de servicio): salen como nota en su servicio
+  const descuentos = useMemo(() => descuentosPorServicio(servicios, operarios, movimientos), [servicios, operarios, movimientos]);
 
   // Servicio terminado y luego editado (precio, extra, pago u operario): su ingreso en Caja se pone al día
   useEffect(() => {
@@ -658,6 +664,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 onVer={setViendo}
                 alertas={alertas[svc.id]}
                 taxi={taxis[svc.id]}
+                descuentos={descuentos[svc.id]}
                 serviciosDelDia={servicios}
               />
             ))
@@ -710,6 +717,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           onEtiquetar={svc => setEtiquetando(svc)}
           taxi={taxis[viendo.id] || 0}
           onTaxi={svc => setTaxiPara(svc)}
+          descuentos={descuentos[viendo.id]}
+          onDescuento={svc => setDescuentoPara(svc)}
         />
       )}
 
@@ -728,6 +737,21 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           onClose={() => setTaxiPara(null)}
           onGuardado={mov => {
             setTaxiPara(null);
+            setMovimientos(l => [...l.filter(m => m.id !== mov.id), mov]);
+          }}
+        />
+      )}
+
+      {descuentoPara && (
+        <DescuentoModal
+          servicio={servicios.find(x => x.id === descuentoPara.id) || descuentoPara}
+          serviciosDelDia={servicios}
+          operarios={operarios}
+          fecha={fecha}
+          yaAplicados={descuentos[descuentoPara.id]}
+          onClose={() => setDescuentoPara(null)}
+          onGuardado={mov => {
+            setDescuentoPara(null);
             setMovimientos(l => [...l.filter(m => m.id !== mov.id), mov]);
           }}
         />

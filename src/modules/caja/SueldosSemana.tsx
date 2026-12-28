@@ -8,6 +8,7 @@ import { subscribeToServiciosRealtime } from '../../integrations/supabase-main/s
 import { puntosDeServicio } from '../../utils/puntos';
 import { claveOperario } from '../../utils/taxiServicio';
 import { lunesDeSemana, sumarDias } from './reporteSemanalCore';
+import { razonDescuento } from '../../utils/descuentos';
 
 // =========================================================================
 // PUNTOS Y SUELDO DE LA SEMANA
@@ -22,6 +23,8 @@ interface Fila {
   bruto: number;
   adelantos: number;
   descuentos: number;
+  /** Cada descuento con su día y su razón (tardanza, daño…) */
+  detalleDescuentos: { fecha: string; monto: number; razon: string; nro?: number }[];
   bonos: number;
   neto: number;
 }
@@ -30,6 +33,7 @@ const idsDe = (s: ServicioAgenda): string[] =>
   s.operario_ids?.length ? s.operario_ids : s.operario_id ? [s.operario_id] : [];
 
 const soles = (n: number) => `S/ ${n.toFixed(2)}`;
+const etiquetaDia = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' });
 const etiqueta = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
 
 export const calcularSueldos = (
@@ -42,7 +46,7 @@ export const calcularSueldos = (
   const filas = new Map<string, Fila>();
   const fila = (nombre: string) => {
     const k = claveOperario(nombre);
-    if (!filas.has(k)) filas.set(k, { nombre: nombre.split(' ')[0], terminados: 0, puntos: 0, bruto: 0, adelantos: 0, descuentos: 0, bonos: 0, neto: 0 });
+    if (!filas.has(k)) filas.set(k, { nombre: nombre.split(' ')[0], terminados: 0, puntos: 0, bruto: 0, adelantos: 0, descuentos: 0, detalleDescuentos: [], bonos: 0, neto: 0 });
     return filas.get(k)!;
   };
 
@@ -58,9 +62,13 @@ export const calcularSueldos = (
 
   for (const m of movimientos) {
     if (m.tipo !== 'SALIDA' || !m.operario.trim()) continue;
-    const cat = leerMetaConcepto(m.concepto).categoria;
+    const { categoria: cat, nro } = leerMetaConcepto(m.concepto);
     if (cat === 'ADELANTO') fila(m.operario).adelantos += m.monto;
-    else if (cat === 'DESCUENTO') fila(m.operario).descuentos += m.monto;
+    else if (cat === 'DESCUENTO') {
+      const f = fila(m.operario);
+      f.descuentos += m.monto;
+      f.detalleDescuentos.push({ fecha: m.fecha, monto: m.monto, razon: razonDescuento(m.concepto), nro });
+    }
     else if (cat === 'BONO') fila(m.operario).bonos += m.monto;
   }
 
@@ -155,6 +163,15 @@ export const SueldosSemana: React.FC<{ fecha: string }> = ({ fecha }) => {
                     {f.descuentos > 0 && <> · descuentos −{soles(f.descuentos)}</>}
                     {f.bonos > 0 && <> · bonos +{soles(f.bonos)}</>}
                   </p>
+                  {f.detalleDescuentos.length > 0 && (
+                    <ul className="mt-1 space-y-0.5">
+                      {[...f.detalleDescuentos].sort((a, b) => a.fecha.localeCompare(b.fecha)).map((d, i) => (
+                        <li key={i} className="text-[10.5px] text-rose-300">
+                          −{soles(d.monto)} · {d.razon} <span className="text-[#8A9BB0]">({etiquetaDia(d.fecha)}{d.nro ? `, ${d.nro}° servicio` : ''})</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ))}
               <div className="flex justify-between px-1 pt-1 text-xs font-black">

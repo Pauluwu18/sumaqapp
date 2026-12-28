@@ -4,6 +4,7 @@ import {
   Edit2, Trash2, Share2, Plus, Check, ChevronDown, Car 
 } from 'lucide-react';
 import { ServicioAgenda, Operario, Vehiculo } from '../../types';
+import { soles, type DescuentoAplicado } from '../../utils/descuentos';
 import { 
   updateServicioOperario, 
   updateServicioMovilidad, 
@@ -43,6 +44,8 @@ interface AgendaTableRowProps {
   taxi?: number;
   /** Servicios del día (para el número de servicio del operario al registrar el ingreso) */
   serviciosDelDia?: ServicioAgenda[];
+  /** Descuentos al operario ligados a este servicio (tardanza, daño…) con su razón */
+  descuentos?: DescuentoAplicado[];
 }
 
 export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
@@ -63,8 +66,12 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
   onVer,
   alertas = [],
   taxi = 0,
-  serviciosDelDia = []
+  serviciosDelDia = [],
+  descuentos = []
 }) => {
+  const notaDescuento = descuentos.length
+    ? descuentos.map(d => `−${soles(d.monto)} ${d.razon}`).join(' · ')
+    : '';
   const rowRef = useRef<HTMLDivElement>(null);
   const [modalExtra, setModalExtra] = useState(false);
   const [extraInput, setExtraInput] = useState(
@@ -240,6 +247,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               {taxi > 0 && <span className="font-black text-amber-400" title="Taxi registrado en Caja">🚕{formatMontoSoles(taxi).replace(/\.00$/, '')}</span>}
             </span>
           </div>
+          {notaDescuento && <p className="text-[10px] font-bold text-rose-400 truncate mt-px" title="Descuento al operario">📝 Descuento: {notaDescuento}</p>}
           {lineaAlertas}
         </div>
       </div>
@@ -309,6 +317,7 @@ export const AgendaTableRow: React.FC<AgendaTableRowProps> = ({
               </p>
             )}
             {taxi > 0 && <p className="text-[10px] font-black text-amber-400">🚕 Taxi S/ {formatMontoSoles(taxi)}</p>}
+            {notaDescuento && <p className="text-[10px] font-bold text-rose-400 max-w-[220px]" title="Descuento al operario">📝 Descuento: {notaDescuento}</p>}
             {lineaAlertas}
           </div>
 

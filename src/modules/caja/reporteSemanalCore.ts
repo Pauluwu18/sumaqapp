@@ -3,6 +3,7 @@ import { leerMetaConcepto } from '../../integrations/supabase-main/cajaCategoria
 import { ordenTurno } from '../../utils/businessRules';
 import type { CategoriaCatalogo, Operario, ServicioAgenda } from '../../types';
 import { puntosDeServicio, PAGO_POR_PUNTO_DEFAULT } from '../../utils/puntos';
+import { razonDescuento } from '../../utils/descuentos';
 
 // =========================================================================
 // REPORTE SEMANAL (Excel) con el formato de "REPORTES SEMANALES SUMAQ".
@@ -81,6 +82,8 @@ interface Dia {
   slots: Slot[];
   adelanto: number;
   descuento: number;
+  /** Razón de cada descuento del día (va como nota en la celda del descuento) */
+  razonesDescuento: string[];
   bono: number;
 }
 interface BloqueOperario {
@@ -92,6 +95,7 @@ const nuevoDia = (): Dia => ({
   slots: Array.from({ length: SERVICIOS_POR_DIA }, () => ({ taxis: 0, insumos: 0, kits: 0, fundas: 0 })),
   adelanto: 0,
   descuento: 0,
+  razonesDescuento: [],
   bono: 0
 });
 
@@ -188,7 +192,10 @@ export const armarBloques = (datos: DatosSemana) => {
       case 'KITS': slot.kits += 1; break;
       case 'FUNDAS': slot.fundas += 1; break;
       case 'ADELANTO': dia.adelanto += m.monto; break;
-      case 'DESCUENTO': dia.descuento += m.monto; break;
+      case 'DESCUENTO':
+        dia.descuento += m.monto;
+        dia.razonesDescuento.push(`-S/ ${Math.round(m.monto * 100) / 100}: ${razonDescuento(m.concepto)}${meta.nro ? ` (${meta.nro}° servicio)` : ''}`);
+        break;
       case 'BONO': dia.bono += m.monto; break;
     }
   }
@@ -283,10 +290,42 @@ export const construirLibro = async (ExcelJS: any, plantilla: ArrayBuffer | Uint
       });
       const filaTotal = h + 23;
       if (dia.adelanto) ws.getCell(filaTotal, c0).value = Math.round(dia.adelanto * 100) / 100;
-      if (dia.descuento) ws.getCell(filaTotal, c0 + 1).value = Math.round(dia.descuento * 100) / 100;
+      if (dia.descuento) {
+        const celda = ws.getCell(filaTotal, c0 + 1);
+        celda.value = Math.round(dia.descuento * 100) / 100;
+        if (dia.razonesDescuento.length) celda.note = `Descuentos:\n${dia.razonesDescuento.join('\n')}`;
+      }
       if (dia.bono) ws.getCell(filaTotal, c0 + 3).value = Math.round(dia.bono * 100) / 100;
     });
   });
+
+  // 4) Hoja aparte con cada descuento y su razón
+  const descuentos = datos.movimientos
+    .filter(m => m.tipo === 'SALIDA' && leerMetaConcepto(m.concepto).categoria === 'DESCUENTO' && m.fecha >= datos.lunes && m.fecha <= domingo)
+    .sort((a, b) => (a.fecha + a.operario).localeCompare(b.fecha + b.operario));
+  if (descuentos.length) {
+    const hd = wb.addWorksheet('Descuentos');
+    hd.columns = [
+      { header: 'Fecha', key: 'fecha', width: 12 },
+      { header: 'Operario', key: 'operario', width: 16 },
+      { header: 'Servicio del día', key: 'nro', width: 15 },
+      { header: 'Razón del descuento', key: 'razon', width: 48 },
+      { header: 'Monto (S/)', key: 'monto', width: 12 }
+    ];
+    hd.getRow(1).font = { bold: true };
+    for (const m of descuentos) {
+      const nro = leerMetaConcepto(m.concepto).nro;
+      hd.addRow({
+        fecha: m.fecha.split('-').reverse().join('/'),
+        operario: sinTildes(m.operario.trim().split(/\s+/)[0] || '').toUpperCase(),
+        nro: nro ? `${nro}°` : 'Del día',
+        razon: razonDescuento(m.concepto),
+        monto: Math.round(m.monto * 100) / 100
+      });
+    }
+    const totalFila = hd.addRow({ razon: 'TOTAL', monto: Math.round(descuentos.reduce((a, m) => a + m.monto, 0) * 100) / 100 });
+    totalFila.font = { bold: true };
+  }
 
   wb.calcProperties = { fullCalcOnLoad: true };
   const buffer: ArrayBuffer = await wb.xlsx.writeBuffer();

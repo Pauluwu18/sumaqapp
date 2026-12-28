@@ -17,6 +17,9 @@ import type { BorradorAgenda } from '../utils/agendaRapida';
 import { useEtiquetas } from '../integrations/supabase-main/etiquetas';
 import { aplicarEstado, EVENTO_AVISO } from '../utils/estadoAgenda';
 import { getOperariosCacheados } from '../integrations/supabase-operators/operators';
+import { fetchMovimientos, getMovimientosCacheados, suscribirCaja, type MovimientoCaja } from '../integrations/supabase-main/caja';
+import { descuentosPorServicio, soles as solesCorto } from '../utils/descuentos';
+import { DescuentoModal } from '../modules/agenda/DescuentoModal';
 import {
   ESTADOS, EstadoBadge, StatCard, Variacion, variacion, montoServicio, soles,
   fechaLocal, sumarDias, fechaCorta
@@ -83,6 +86,24 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
 
   const [detalle, setDetalle] = useState<ServicioAgenda | null>(null);
   const [menuAbierto, setMenuAbierto] = useState<string | null>(null);
+  // Descuentos al operario del día del servicio abierto (nota con su razón)
+  const [movsDetalle, setMovsDetalle] = useState<MovimientoCaja[]>([]);
+  const [descontando, setDescontando] = useState<ServicioAgenda | null>(null);
+  const fechaDetalle = detalle?.fecha || '';
+  useEffect(() => {
+    if (!fechaDetalle) return;
+    let vivo = true;
+    setMovsDetalle(getMovimientosCacheados(fechaDetalle));
+    const cargarMovs = () => fetchMovimientos(fechaDetalle).then(l => vivo && setMovsDetalle(l)).catch(() => {});
+    cargarMovs();
+    const quitar = suscribirCaja(cargarMovs);
+    return () => { vivo = false; quitar(); };
+  }, [fechaDetalle]);
+  const serviciosDiaDetalle = useMemo(() => servicios.filter(x => x.fecha === fechaDetalle), [servicios, fechaDetalle]);
+  const descuentosDetalle = useMemo(
+    () => (detalle ? descuentosPorServicio(serviciosDiaDetalle, getOperariosCacheados(), movsDetalle)[detalle.id] || [] : []),
+    [detalle, serviciosDiaDetalle, movsDetalle]
+  );
 
   const [rDesde, rHasta] = rangoDeFiltro(filtroFecha, desde, hasta);
   const cargaId = useRef(0);
@@ -500,6 +521,22 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
         </div>
       </div>
 
+      {descontando && (
+        <DescuentoModal
+          servicio={descontando}
+          serviciosDelDia={serviciosDiaDetalle}
+          operarios={getOperariosCacheados()}
+          fecha={descontando.fecha}
+          yaAplicados={descuentosDetalle}
+          onClose={() => setDescontando(null)}
+          onGuardado={mov => {
+            setDescontando(null);
+            setMovsDetalle(l => [...l.filter(m => m.id !== mov.id), mov]);
+            onNotify('Descuento guardado en Caja');
+          }}
+        />
+      )}
+
       {/* Panel de detalle */}
       {detalle && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end" onClick={() => setDetalle(null)}>
@@ -546,7 +583,18 @@ export const ProAgendasView: React.FC<ProAgendasViewProps> = ({ rol, refreshKey,
                   <dd className="text-[var(--pro-text)] whitespace-pre-wrap">{detalle.comentarios}</dd>
                 </div>
               )}
+              {descuentosDetalle.length > 0 && (
+                <div className="col-span-2">
+                  <dt className="text-[11px] font-semibold text-[var(--pro-muted)]">Nota: descuento al operario</dt>
+                  {descuentosDetalle.map(d => (
+                    <dd key={d.id} className="font-bold text-rose-500">−{solesCorto(d.monto)} · {d.razon}{d.operario ? ` (${d.operario.split(' ')[0]})` : ''}</dd>
+                  ))}
+                </div>
+              )}
             </dl>
+            <button type="button" onClick={() => setDescontando(detalle)} className="pro-btn-ghost w-full flex items-center justify-center gap-2 py-2.5 text-sm font-bold text-rose-500 cursor-pointer">
+              − {descuentosDetalle.length ? 'Aplicar otro descuento al operario' : 'Descuento al operario (tardanza, daño…)'}
+            </button>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => { const s = detalle; setDetalle(null); onEditService(s); }} className="pro-btn-primary flex items-center justify-center gap-2 py-2.5 text-sm cursor-pointer">
                 <Pencil className="w-4 h-4" /> Editar
