@@ -26,9 +26,19 @@ export interface TramoTardanza {
   monto: number;
 }
 
+/** Descuento automático: al registrarse una llegada tarde, se aplica solo según los tramos */
+export interface AutoDescuento {
+  tardanza: boolean;
+  /** Solo a quienes tienen su primer servicio del día en el 1er turno (la hora límite es de la mañana) */
+  soloPrimerTurno: boolean;
+  /** Día desde el que se activó (no se cobra hacia atrás) */
+  desde: string;
+}
+
 export interface ReglasDescuento {
   motivos: MotivoDescuento[];
   tardanza: TramoTardanza[];
+  auto: AutoDescuento;
 }
 
 export const MOTIVO_TARDANZA = 'tardanza';
@@ -42,7 +52,8 @@ const REGLAS_INICIALES: ReglasDescuento = {
     { id: 'mala-atencion', nombre: 'Mala atención', monto: 0 },
     { id: 'uniforme', nombre: 'Uniforme', monto: 0 }
   ],
-  tardanza: []
+  tardanza: [],
+  auto: { tardanza: false, soloPrimerTurno: true, desde: '' }
 };
 
 const redondear = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
@@ -59,7 +70,12 @@ const normalizar = (v: any): ReglasDescuento => {
         .map((t: any) => ({ desdeMin: Math.max(0, Math.round(Number(t?.desdeMin) || 0)), monto: Math.max(0, redondear(t?.monto)) }))
         .sort((a: TramoTardanza, b: TramoTardanza) => a.desdeMin - b.desdeMin)
     : [];
-  return { motivos, tardanza };
+  const auto: AutoDescuento = {
+    tardanza: Boolean(v?.auto?.tardanza),
+    soloPrimerTurno: v?.auto?.soloPrimerTurno === undefined ? true : Boolean(v.auto.soloPrimerTurno),
+    desde: typeof v?.auto?.desde === 'string' ? v.auto.desde : ''
+  };
+  return { motivos, tardanza, auto };
 };
 
 export const leerReglasDescuento = (): ReglasDescuento => {

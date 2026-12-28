@@ -1,17 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { MinusCircle, Plus, Trash2, Check, Clock } from 'lucide-react';
+import { MinusCircle, Plus, Trash2, Check, Clock, Zap } from 'lucide-react';
+import { obtenerHoraLimite, guardarHoraLimite, hoyLima } from '../../integrations/supabase-main/asistencia';
 import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
-import { MOTIVO_TARDANZA, guardarReglasDescuento, leerReglasDescuento, type ReglasDescuento } from '../../utils/descuentos';
+import { MOTIVO_TARDANZA, guardarReglasDescuento, leerReglasDescuento, montoPorTardanza, soles, type ReglasDescuento } from '../../utils/descuentos';
 
 /**
- * Ajustes › Descuentos y tardanzas: cuánto se descuenta por cada razón y, para la tardanza,
- * por minutos tarde. Se comparte entre celular y PC. Los descuentos se aplican desde el servicio
- * (Agenda › tarjeta › Descuento) o desde Asistencia, y salen en Sueldos y en el Excel semanal.
+ * Personas › Logística: descuento automático por tardanza, cuánto se descuenta por cada razón y,
+ * para la tardanza, por minutos tarde. Se comparte entre celular y PC. Los descuentos también se
+ * aplican a mano desde el servicio o desde Asistencia, y salen en Sueldos y en el Excel semanal.
  */
 export const ReglasDescuentoPanel: React.FC = () => {
   const [reglas, setReglas] = useState<ReglasDescuento>(leerReglasDescuento);
   const [guardado, setGuardado] = useState(false);
   const [nuevoMotivo, setNuevoMotivo] = useState('');
+  const [horaLimite, setHoraLimite] = useState('');
+  useEffect(() => { obtenerHoraLimite().then(setHoraLimite).catch(() => {}); }, []);
+  const guardarLimite = async () => {
+    if (!/^\d{2}:\d{2}$/.test(horaLimite)) return;
+    try { await guardarHoraLimite(horaLimite); setGuardado(true); setTimeout(() => setGuardado(false), 1500); } catch {}
+  };
+  const cambiarAuto = (campo: 'tardanza' | 'soloPrimerTurno') => {
+    const auto = { ...reglas.auto, [campo]: !reglas.auto[campo] };
+    if (campo === 'tardanza' && auto.tardanza) auto.desde = hoyLima(); // no se cobra hacia atrás
+    guardar({ ...reglas, auto });
+  };
+  const sinMonto = montoPorTardanza(999, reglas) <= 0;
 
   // Si otro dispositivo cambia las reglas, se actualizan aquí
   useEffect(() => {
@@ -56,8 +69,38 @@ export const ReglasDescuentoPanel: React.FC = () => {
         </div>
         {guardado && <span className="text-[10px] font-bold text-emerald-400 flex items-center gap-1"><Check className="w-3 h-3" />Guardado</span>}
       </div>
+      {/* Automático */}
+      <div className={`rounded-xl border p-3 space-y-2 ${reglas.auto.tardanza ? 'bg-rose-950/20 border-rose-900' : 'bg-[#111418] border-[#252D38]'}`}>
+        <button type="button" role="switch" aria-checked={reglas.auto.tardanza} onClick={() => cambiarAuto('tardanza')} className="w-full flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-left">
+            <span className="block text-xs font-black text-[#F0F4F8] flex items-center gap-1.5"><Zap className="w-3.5 h-3.5 text-rose-400" />Descontar solo al llegar tarde</span>
+            <span className="block text-[10.5px] text-[#8A9BB0]">Al marcar su llegada tarde, se aplica el descuento según los minutos y sale en su primer servicio.</span>
+          </span>
+          <span className={`w-10 h-6 shrink-0 rounded-full p-0.5 transition ${reglas.auto.tardanza ? 'bg-rose-500' : 'bg-[#2E3847]'}`}>
+            <span className={`block w-5 h-5 rounded-full bg-white transition ${reglas.auto.tardanza ? 'translate-x-4' : ''}`} />
+          </span>
+        </button>
+        <div className="flex items-center gap-2 text-[11px] text-[#8A9BB0]">
+          <Clock className="w-3.5 h-3.5" /> Tardanza desde las
+          <input type="time" value={horaLimite} onChange={e => setHoraLimite(e.target.value)} onBlur={guardarLimite}
+            className="bg-[#0A0E11] border border-[#252D38] rounded-lg px-2 py-1 text-[#F0F4F8]" aria-label="Hora límite de llegada" />
+        </div>
+        <button type="button" role="switch" aria-checked={reglas.auto.soloPrimerTurno} onClick={() => cambiarAuto('soloPrimerTurno')} className="w-full flex items-center justify-between gap-2 cursor-pointer">
+          <span className="text-left text-[11px] text-[#F0F4F8] font-bold">Solo a quienes tienen servicio en el 1er turno</span>
+          <span className={`w-9 h-5 shrink-0 rounded-full p-0.5 transition ${reglas.auto.soloPrimerTurno ? 'bg-[#00CED1]' : 'bg-[#2E3847]'}`}>
+            <span className={`block w-4 h-4 rounded-full bg-white transition ${reglas.auto.soloPrimerTurno ? 'translate-x-4' : ''}`} />
+          </span>
+        </button>
+        {reglas.auto.tardanza && sinMonto && (
+          <p className="text-[11px] font-bold text-amber-300">Pon un monto de tardanza abajo (por ejemplo S/ 10); sin monto no se descuenta nada.</p>
+        )}
+        {reglas.auto.tardanza && !sinMonto && (
+          <p className="text-[10.5px] text-[#8A9BB0]">Ejemplo: 15 min tarde → −{soles(montoPorTardanza(15, reglas))}. Si la tardanza estaba justificada, borra el descuento y no se vuelve a poner. Funciona mientras Agenda Sumaq esté abierta en algún celular o PC.</p>
+        )}
+      </div>
+
       <p className="text-[11px] text-[#8A9BB0] leading-relaxed">
-        Monto que se propone al aplicar un descuento desde el servicio o desde Asistencia. Siempre se puede cambiar antes de guardarlo. En 0 se escribe cada vez.
+        Montos que se proponen al aplicar un descuento desde el servicio o desde Asistencia (siempre se pueden cambiar antes de guardar). En 0 se escribe cada vez.
       </p>
 
       {/* Tardanza por minutos */}

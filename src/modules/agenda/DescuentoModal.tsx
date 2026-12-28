@@ -201,7 +201,7 @@ export const DescuentoModal: React.FC<Props> = ({
             />
           </div>
           {motivo && !(Number(monto) > 0) && (
-            <p className="text-[11px] text-[#8A9BB0]">Puedes dejar un monto fijo para «{motivo.nombre}» en Ajustes › Descuentos y tardanzas.</p>
+            <p className="text-[11px] text-[#8A9BB0]">Puedes dejar un monto fijo para «{motivo.nombre}» en Personas › Logística.</p>
           )}
         </div>
 

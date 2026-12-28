@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Users, User, Plus, Phone, Check, X, AlertCircle, 
-  Trash2, Truck, Search, MapPin, MessageCircle, Pencil, QrCode 
+  Trash2, Truck, Search, MapPin, MessageCircle, Pencil, QrCode, ClipboardList 
 } from 'lucide-react';
 import { Operario, Vehiculo, Cliente } from '../../types';
 import { fetchOperarios, getOperariosCacheados, saveOperarioToSupabase, deleteOperario, ordenarOperarios } from '../../integrations/supabase-operators/operators';
@@ -21,6 +21,7 @@ import {
 } from '../../integrations/supabase-main/services';
 import { formatMontoSoles } from '../../utils/businessRules';
 import { AsistenciaView } from '../asistencia/AsistenciaView';
+import { LogisticaView } from '../logistica/LogisticaView';
 
 // 24 colores bien distintos entre sí (para que cada operario tenga el suyo en el mapa y el tablero)
 const COLORES = [
@@ -29,9 +30,9 @@ const COLORES = [
   '#A16207', '#7C3AED', '#BE123C', '#15803D', '#E879F9', '#FDA4AF', '#94A3B8', '#FFFFFF'
 ];
 
-export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes' | 'vans' | 'asistencia' }> = ({ subtabInicial = 'colaboradores' }) => {
+export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes' | 'vans' | 'asistencia' | 'logistica' }> = ({ subtabInicial = 'colaboradores' }) => {
   // Pestaña activa: Colaboradores, Clientes o Vans de la Flota
-  const [subtab, setSubtab] = useState<'colaboradores' | 'clientes' | 'vans' | 'asistencia'>(subtabInicial);
+  const [subtab, setSubtab] = useState<'colaboradores' | 'clientes' | 'vans' | 'asistencia' | 'logistica'>(subtabInicial);
 
   // Estado para Operarios
   const [personas, setPersonas] = useState<Operario[]>(() => getOperariosCacheados());
@@ -302,12 +303,19 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
                 <span>Asistencia del personal</span>
               </>
             )}
+            {subtab === 'logistica' && (
+              <>
+                <ClipboardList className="w-4 h-4 text-rose-400" />
+                <span>Logística</span>
+              </>
+            )}
           </h2>
           <p className="text-[10px] text-[#8A9BB0]">
             {subtab === 'colaboradores' && 'Gestión de Operarios SUMAQ'}
             {subtab === 'clientes' && 'Agenda y Directorio de Clientes registrados'}
             {subtab === 'vans' && 'Vans asignables a los servicios (ej. VAN Manuel)'}
             {subtab === 'asistencia' && 'QR, accesos de operarios y llegadas del día'}
+            {subtab === 'logistica' && 'Descuentos automáticos, tardanzas y reglas'}
           </p>
         </div>
 
@@ -399,9 +407,23 @@ export const PeopleView: React.FC<{ subtabInicial?: 'colaboradores' | 'clientes'
             <QrCode className="w-3.5 h-3.5" />
             <span className="truncate">Asistencia</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSubtab('logistica')}
+            className={`flex-1 shrink-0 whitespace-nowrap py-2 px-2.5 rounded-xl text-xs font-black transition flex items-center justify-center gap-1 ${
+              subtab === 'logistica'
+                ? 'bg-[#181D22] text-rose-400 shadow-xs border border-[#2E3847]'
+                : 'text-[#8A9BB0] hover:text-[#F0F4F8]'
+            }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            <span className="truncate">Logística</span>
+          </button>
         </div>
 
         {subtab === 'asistencia' && <AsistenciaView personas={personas} />}
+        {subtab === 'logistica' && <LogisticaView />}
 
         {/* ---------------- PESTAÑA: COLABORADORES ---------------- */}
         {subtab === 'colaboradores' && (

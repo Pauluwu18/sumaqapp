@@ -28,6 +28,7 @@ export interface MovimientoCaja {
 export { CATEGORIAS_EXCEL, leerMetaConcepto, limpiarConcepto, armarConcepto, PRECIO_ESPUMA, COMISION_ESPUMA, armarConceptoEspuma, cantidadEspuma, datosEspuma } from './cajaCategorias';
 export type { CategoriaExcel } from './cajaCategorias';
 import { limpiarConcepto } from './cajaCategorias';
+import { anularDescuentoAuto } from '../../utils/descuentosAnulados';
 
 const TABLA = 'movimientos_caja';
 const BUCKET = 'caja-fotos';
@@ -243,6 +244,7 @@ export const guardarMovimiento = async (mov: MovimientoCaja, foto?: Blob | null)
 };
 
 export const eliminarMovimiento = async (mov: MovimientoCaja): Promise<void> => {
+  anularDescuentoAuto(mov.id); // un descuento automático borrado no se vuelve a crear
   escribirLocal(leerLocal().filter(m => m.id !== mov.id));
   delFotoLocal(mov.id);
   avisarCambioCaja();

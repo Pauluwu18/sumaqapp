@@ -8,7 +8,6 @@ import {
 import { isMainSupabaseConfigured, getMainSupabaseConfig } from '../../integrations/supabase-main/client';
 import { isOperatorsSupabaseConfigured } from '../../integrations/supabase-operators/client';
 import { PerfilesManager } from '../auth/PerfilesManager';
-import { ReglasDescuentoPanel } from './ReglasDescuento';
 import { notifyServiciosChange } from '../../integrations/supabase-main/services';
 
 interface SettingsViewProps {
@@ -153,8 +152,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ gestionarPerfiles = 
           ))}
         </div>
 
-        {/* DESCUENTOS Y TARDANZAS (montos sugeridos por razón y por minutos tarde) */}
-        <ReglasDescuentoPanel />
+        {/* Los descuentos y tardanzas se configuran en Personas › Logística */}
+        <p className="px-1 text-[11px] text-[#8A9BB0]">Los descuentos y tardanzas ahora se configuran en <b className="text-[#F0F4F8]">Personas › Logística</b>.</p>
 
         {/* 2. PROTECCIÓN DE CREDENCIALES */}
         <div className="bg-[#181D22] p-4 rounded-2xl border border-[#252D38] space-y-2.5">

@@ -21,6 +21,7 @@ import { ProShell } from './pro/ProShell';
 import { leerModoPro, guardarModoPro } from './pro/proMode';
 import { useEsEscritorio } from './utils/useMediaQuery';
 import { sincronizarConfig } from './integrations/supabase-main/config';
+import { useDescuentosAutomaticos } from './utils/descuentosAuto';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavigationTab>('agenda');
@@ -88,6 +89,9 @@ export default function App() {
       }
     });
   }, [currentUser?.username]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Descuento automático por tardanza (Personas › Logística): se revisa mientras la app esté abierta
+  useDescuentosAutomaticos(Boolean(currentUser));
 
   // Catálogo con puntos y pago por punto compartidos entre celular y PC
   useEffect(() => {
