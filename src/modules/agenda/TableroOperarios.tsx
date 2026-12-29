@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Plus, ChevronLeft, ChevronRight, Move, UserX } from 'lucide-react';
+import { X, Plus, ChevronLeft, ChevronRight, Move, UserX, Check } from 'lucide-react';
 import type { Operario, ServicioAgenda, TurnoHorario } from '../../types';
 import { updateServicioOperario } from '../../integrations/supabase-main/services';
 import { ordenarOperarios } from '../../integrations/supabase-operators/operators';
 import { calcularAlertas, ESTADO_INFO, siguienteEstado, aplicarEstado } from '../../utils/estadoAgenda';
 import type { EstadoServicio } from '../../types';
 import { ordenTurno, formatMontoSoles, getTodayKey, TURNOS, HORA_TURNO } from '../../utils/businessRules';
+import { descansanEl, marcarDescanso } from '../../utils/descansos';
+import { EVENTO_CONFIG, sincronizarConfig } from '../../integrations/supabase-main/config';
 
 // =========================================================================
 // MODO TABLERO: un tablero por operario con su ruta del día.
@@ -13,6 +15,8 @@ import { ordenTurno, formatMontoSoles, getTodayKey, TURNOS, HORA_TURNO } from '.
 // Mantén pulsado un servicio y arrástralo a otro tablero para reasignarlo: cae en su mismo turno.
 // Si hay varios en un turno se pueden ordenar entre ellos. El orden es solo visual (no cambia
 // nada del servicio) y se guarda en este celular.
+// Mantén pulsado el nombre de un operario (o clic derecho en la PC) para marcarlo Descansando o
+// Activo ese día: si descansa, su tablero se ve difuminado. Se comparte entre celular y PC.
 // =========================================================================
 
 interface Props {
@@ -31,6 +35,7 @@ interface Props {
 const SIN_ASIGNAR = '__sin__';
 const ESPERA_ARRASTRE = 350; // ms manteniendo pulsado para levantar un servicio
 const TOLERANCIA = 10; // px: si el dedo se mueve más antes de eso, es para desplazar la pantalla
+const ESPERA_MENU = 450; // ms manteniendo pulsado el nombre para abrir su menú
 
 // Orden visual de cada tablero, por día (solo en este celular)
 type OrdenDia = Record<string, string[]>;
@@ -88,6 +93,13 @@ const montoCorto = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2
 
 const idOperarioDe = (s: ServicioAgenda) => s.operario_ids?.[0] || s.operario_id || '';
 
+interface MenuOperario {
+  id: string;
+  nombre: string;
+  x: number;
+  y: number;
+}
+
 interface Arrastre {
   servicio: ServicioAgenda;
   x: number;
@@ -111,6 +123,46 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   const ultimoSoltar = useRef<number>(0);
 
   useEffect(() => { setReasignados({}); setEstados({}); setOrden(leerOrden(fecha)); }, [fecha]);
+
+  // Operarios que descansan este día (se comparte entre celular y PC)
+  const [descansan, setDescansan] = useState<string[]>(() => descansanEl(fecha));
+  const descansanRef = useRef(descansan); // para soltar(), que se registra una sola vez
+  descansanRef.current = descansan;
+  const [menu, setMenu] = useState<MenuOperario | null>(null);
+  const toqueNombre = useRef<{ x: number; y: number; timer: number } | null>(null);
+  useEffect(() => {
+    setDescansan(descansanEl(fecha));
+    setMenu(null);
+    const refrescar = () => setDescansan(descansanEl(fecha));
+    window.addEventListener(EVENTO_CONFIG, refrescar);
+    return () => window.removeEventListener(EVENTO_CONFIG, refrescar);
+  }, [fecha]);
+  useEffect(() => { void sincronizarConfig(); }, []); // traer lo que marcó otro celular
+
+  const abrirMenu = (o: Operario, x: number, y: number) => {
+    if (arrastreRef.current) return;
+    navigator.vibrate?.(20);
+    setMenu({ id: o.id, nombre: nombreOp(o), x, y });
+  };
+  const cancelarToqueNombre = () => {
+    if (toqueNombre.current) window.clearTimeout(toqueNombre.current.timer);
+    toqueNombre.current = null;
+  };
+  const elegirDescanso = (descansa: boolean) => {
+    const m = menu;
+    setMenu(null);
+    if (!m) return;
+    setDescansan(d => (descansa ? [...d.filter(id => id !== m.id), m.id] : d.filter(id => id !== m.id)));
+    setAviso(descansa ? `${m.nombre} está descansando` : `${m.nombre} está activo`);
+    window.setTimeout(() => setAviso(''), 2200);
+    marcarDescanso(fecha, m.id, descansa).catch(() => setAviso('No se pudo guardar. Revisa tu conexión.'));
+  };
+  useEffect(() => {
+    if (!menu) return;
+    const alTecla = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(null);
+    document.addEventListener('keydown', alTecla);
+    return () => document.removeEventListener('keydown', alTecla);
+  }, [menu]);
 
   // Servicios del día con los cambios hechos aquí (operario y estado) ya aplicados
   const activos = useMemo(
@@ -234,7 +286,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     if (destino === (operarioDe(a.servicio) || '')) return; // mismo tablero: solo cambió el orden
     const op = operarios.find(o => o.id === destino);
     setReasignados(r => ({ ...r, [a.servicio.id]: destino }));
-    setAviso(op ? `${a.servicio.cliente_nombre} → ${nombreOp(op)}` : `${a.servicio.cliente_nombre} quedó sin asignar`);
+    setAviso(op ? `${a.servicio.cliente_nombre} → ${nombreOp(op)}${descansanRef.current.includes(op.id) ? ' (descansa hoy)' : ''}` : `${a.servicio.cliente_nombre} quedó sin asignar`);
     window.setTimeout(() => setAviso(''), 2200);
     try {
       await updateServicioOperario(a.servicio.id, destino, op ? nombreOp(op) : '');
@@ -388,33 +440,56 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     );
   };
 
-  const tablero = (clave: string, titulo: string, lista: ServicioAgenda[], color?: string, numero?: number, enFila = false) => {
+  const tablero = (clave: string, titulo: string, lista: ServicioAgenda[], color?: string, numero?: number, enFila = false, op?: Operario) => {
     const resaltado = arrastre?.sobre === clave;
+    const descansa = Boolean(op && descansan.includes(op.id));
+    const difuminado = descansa && !resaltado; // al soltar algo encima se ve normal para ver dónde cae
     const total = lista.reduce((a, s) => a + (Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0), 0);
     return (
       <div
         key={clave}
         data-tablero={clave}
         className={`rounded-xl border p-1.5 flex flex-col min-h-0 transition ${
-          resaltado ? 'border-[#00CED1] bg-[#00CED1]/10 ring-2 ring-[#00CED1]/40' : 'border-[#252D38] bg-[#181D22]'
+          resaltado ? 'border-[#00CED1] bg-[#00CED1]/10 ring-2 ring-[#00CED1]/40' : descansa ? 'border-dashed border-[#2E3847] bg-[#12161A]' : 'border-[#252D38] bg-[#181D22]'
         }`}
       >
-        <div className="flex items-center gap-1.5 px-1 pb-1">
-          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color || '#4A5A70' }} />
-          <span className="text-xs font-black text-[#F0F4F8] truncate flex-1">
+        <div
+          className={`flex items-center gap-1.5 px-1 pb-1 ${op ? 'select-none [-webkit-touch-callout:none] cursor-context-menu' : ''} ${difuminado ? 'opacity-60' : ''}`}
+          {...(op
+            ? {
+                title: 'Mantén pulsado (o clic derecho): descansando o activo',
+                onPointerDown: (e: React.PointerEvent) => {
+                  if (e.pointerType === 'mouse') return; // en la PC se usa el clic derecho
+                  cancelarToqueNombre();
+                  const x = e.clientX, y = e.clientY;
+                  toqueNombre.current = { x, y, timer: window.setTimeout(() => { toqueNombre.current = null; abrirMenu(op, x, y); }, ESPERA_MENU) };
+                },
+                onPointerMove: (e: React.PointerEvent) => {
+                  const t = toqueNombre.current;
+                  if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) > TOLERANCIA) cancelarToqueNombre();
+                },
+                onPointerUp: cancelarToqueNombre,
+                onPointerCancel: cancelarToqueNombre,
+                onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); cancelarToqueNombre(); abrirMenu(op, e.clientX, e.clientY); }
+              }
+            : {})}
+        >
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: descansa ? '#4A5A70' : color || '#4A5A70' }} />
+          <span className={`text-xs font-black truncate flex-1 ${descansa ? 'text-[#8A9BB0]' : 'text-[#F0F4F8]'}`}>
             {numero ? `${numero}. ` : ''}{titulo}
+            {descansa && <span className="ml-1 text-[9.5px] font-bold text-amber-300/90">😴 Descansa</span>}
           </span>
           {lista.some(x => alertas[x.id]?.length) && <span className="text-[10px]" title="Revisa las alertas de esta ruta">⚠️</span>}
           <span className="text-[10px] font-bold text-[#8A9BB0]">{lista.length}</span>
         </div>
-        <div className={enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}>
+        <div className={`${enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'} transition ${difuminado ? 'opacity-35 grayscale blur-[1.5px]' : ''}`}>
           {!enFila ? TURNOS.map((t, i) => lugarTurno(clave, titulo, lista, t, i))
             : lista.length ? tarjetas(clave, lista, k => k + 1, true, true) : (
             <p className="text-[10px] text-[#4A5A70] text-center py-1.5 w-full">{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
           )}
         </div>
         {total > 0 && !enFila && (
-          <p className="text-[10px] font-black text-right px-1 pt-1 flex justify-end gap-2">
+          <p className={`text-[10px] font-black text-right px-1 pt-1 flex justify-end gap-2 ${difuminado ? 'opacity-40' : ''}`}>
             {(() => {
               const t = lista.reduce((a, x) => a + (taxis[x.id] || 0), 0);
               return t > 0 ? <span className="text-amber-400">🚕 {montoCorto(t)}</span> : null;
@@ -464,7 +539,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
             className="grid grid-cols-2 md:grid-cols-4 gap-2 auto-rows-[var(--fila)] md:auto-rows-[calc(var(--fila)*2)]"
             style={{ ['--fila' as string]: 'calc((100dvh - 10.5rem) / 4)' }}
           >
-            {tableros.map((o, i) => tablero(o.id, nombreOp(o), porTablero.get(o.id) || [], o.color, o.numero || i + 1))}
+            {tableros.map((o, i) => tablero(o.id, nombreOp(o), porTablero.get(o.id) || [], o.color, o.numero || i + 1, false, o))}
           </div>
         )}
       </div>
@@ -478,6 +553,44 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           {distritoCorto(arrastre.servicio.distrito)} ({montoCorto(Number(arrastre.servicio.precio_final) || 0)}) ·{' '}
           {horaCorta(arrastre.servicio.hora_estimada)}
         </div>
+      )}
+
+      {/* Menú del operario (como el clic derecho de Windows): Descansando / Activo */}
+      {menu && (
+        <>
+          <div
+            className="fixed inset-0 z-[65]"
+            onClick={() => setMenu(null)}
+            onContextMenu={e => { e.preventDefault(); setMenu(null); }}
+          />
+          <div
+            role="menu"
+            aria-label={`Estado de ${menu.nombre} hoy`}
+            className="fixed z-[70] w-44 py-1 rounded-lg bg-[#1E2530] border border-[#2E3847] shadow-2xl shadow-black/60 text-xs select-none"
+            style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 184)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 112)) }}
+          >
+            <p className="px-3 pt-1 pb-1.5 text-[10px] font-bold text-[#8A9BB0] truncate border-b border-[#2E3847] mb-1">{menu.nombre} · este día</p>
+            {[
+              { descansa: true, texto: '😴 Descansando' },
+              { descansa: false, texto: '✅ Activo' }
+            ].map(op => {
+              const actual = descansan.includes(menu.id) === op.descansa;
+              return (
+                <button
+                  key={op.texto}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={actual}
+                  onClick={() => elegirDescanso(op.descansa)}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-left font-bold text-[#F0F4F8] hover:bg-[#00CED1]/15 active:bg-[#00CED1]/25 cursor-pointer"
+                >
+                  <span className="flex-1">{op.texto}</span>
+                  {actual && <Check className="w-3.5 h-3.5 text-[#00CED1]" />}
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
 
       {aviso && (
