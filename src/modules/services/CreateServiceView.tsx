@@ -304,10 +304,11 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   const puntos = puntosManual !== null ? Math.max(0, Number(puntosManual) || 0) : puntosCalculados;
   const pagoPorPunto = getPagoPorPunto();
 
+  // Un servicio tiene un solo operario (se guarda solo uno). Antes se podían marcar varios y se guardaba
+  // el primero que se marcó: si ya venía uno marcado (por ejemplo al tocar una casilla del tablero)
+  // y se elegía otro, el servicio quedaba con el primero. Ahora elegir uno reemplaza al anterior.
   const toggleOperario = (id: string) => {
-    setOperariosSeleccionados(prev => 
-      prev.includes(id) ? prev.filter(opId => opId !== id) : [...prev, id]
-    );
+    setOperariosSeleccionados(prev => (prev.includes(id) ? [] : [id]));
   };
 
   // Regla de corte a las 18:00
@@ -479,7 +480,14 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
           </button>
           <div>
             <h2 className="text-base font-extrabold text-[#F0F4F8]">Crear Servicio</h2>
-            <p className="text-[10px] text-[#8A9BB0]">Formulario Oficial SUMAQ</p>
+            {/* A quién y a qué hora se va a guardar, siempre a la vista (sobre todo si se abrió desde una casilla del tablero) */}
+            <p className="text-[10px] font-bold text-[#8A9BB0]">
+              {(() => {
+                const op = operariosDisponibles.find(o => o.id === operariosSeleccionados[0]);
+                const nombre = op ? (op.nombres || op.nombre_completo) : operariosSeleccionados.length ? 'Operario' : 'Sin operario';
+                return `${nombre} · ${horario} · ${horaEstimada}`;
+              })()}
+            </p>
           </div>
         </div>
 

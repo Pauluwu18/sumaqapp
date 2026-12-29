@@ -351,7 +351,11 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     document.addEventListener('pointerup', alSoltar);
     document.addEventListener('pointercancel', alSoltar);
     const intervalo = window.setInterval(() => {
-      if (arrastreRef.current && autoScroll.current && contenedor.current) contenedor.current.scrollBy(0, autoScroll.current);
+      if (arrastreRef.current && autoScroll.current && contenedor.current) {
+        contenedor.current.scrollBy(0, autoScroll.current);
+        // Con el dedo quieto la pantalla sigue bajando: el tablero bajo el dedo cambia, se vuelve a calcular
+        mover(arrastreRef.current.x, arrastreRef.current.y);
+      }
     }, 16);
     return () => {
       document.removeEventListener('pointermove', alMover);
