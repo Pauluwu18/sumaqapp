@@ -6,6 +6,7 @@ import type { Operario, ServicioAgenda } from '../../types';
 import { ordenTurno } from '../../utils/businessRules';
 import { ubicacionDeServicio } from '../../utils/sugerenciaOperarios';
 import { resolverCoordenadas, rutaPorCalles, type RutaPorCalles } from '../../integrations/supabase-main/ubicacion';
+import { enlaceComoLlegar } from '../../utils/comoLlegar';
 
 // =========================================================================
 // MAPA DEL DÍA: todos los servicios en un mapa, por colores de operario, con su ruta en orden.
@@ -231,7 +232,7 @@ export const MapaDia: React.FC<Props> = ({ fecha, servicios, operarios, onCambia
     if (!sel || sel.n < 2) return null;
     return calleDe(sel.op)?.datos?.tramos[sel.n - 2] || null;
   })();
-  const urlRuta = (p: PuntoMapa) => p.s.link_maps || `https://www.google.com/maps/search/?api=1&query=${p.exacta ? `${p.lat},${p.lng}` : encodeURIComponent(`${p.s.direccion}, ${p.s.distrito}, Lima`)}`;
+  const urlRuta = (p: PuntoMapa) => enlaceComoLlegar({ ...p.s, ...(p.exacta ? { lat: p.lat, lng: p.lng } : { lat: undefined, lng: undefined }) }).url;
   const alternar = (id: string) => setOculto(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   return (

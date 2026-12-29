@@ -6,6 +6,7 @@ import { updateServicioOperario, updateServicioMovilidad, updateServicioMontoExt
 import type { Etiqueta } from '../../integrations/supabase-main/etiquetas';
 import { formatMontoSoles } from '../../utils/businessRules';
 import { formatearFechaEspanol } from '../../utils/whatsapp';
+import { enlaceComoLlegar } from '../../utils/comoLlegar';
 
 interface Props {
   servicio: ServicioAgenda;
@@ -55,9 +56,7 @@ export const AgendaDetalleModal: React.FC<Props> = ({ servicio: s, operariosDisp
     setTimeout(() => setExtraGuardado(false), 1500);
   };
   const total = (Number(s.precio_final) || 0) + (Number(s.monto_extra) || 0);
-  const maps = s.link_maps?.startsWith('http')
-    ? s.link_maps
-    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.direccion}, ${s.distrito}`)}`;
+  const maps = enlaceComoLlegar(s).url;
   const telLimpio = (s.telefono || '').replace(/\D/g, '');
   const items = s.items && s.items.length ? s.items : [];
 
