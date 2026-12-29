@@ -15,7 +15,8 @@ export const CLAVES_CONFIG = {
   pago_por_punto: 'sumaq_pago_punto',
   sugerir_distancia: 'sumaq_sugerir_distancia',
   reglas_descuento: 'sumaq_reglas_descuento',
-  descuentos_auto_anulados: 'sumaq_descuentos_auto_anulados'
+  descuentos_auto_anulados: 'sumaq_descuentos_auto_anulados',
+  descansos: 'sumaq_descansos'
 } as const;
 type Clave = keyof typeof CLAVES_CONFIG;
 
