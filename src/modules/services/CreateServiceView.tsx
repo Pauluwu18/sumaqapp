@@ -11,6 +11,7 @@ import {
 } from '../../types';
 import { 
   saveServicioAgenda, 
+  updateServicio,
   buscarClientePorTelefono,
   fetchServiciosPorFecha,
   getServiciosCacheadosPorFecha,
@@ -29,7 +30,7 @@ import { cantidadYNombre, extraerLinkMaps, esLinkMaps, emparejarServicios, repar
 import { 
   getTodayKey, 
   getMananaKey, 
-  HORAS_POR_TURNO, TURNOS, FRANJAS, turnoPorMinutos, problemaHoraTurno, 
+  HORAS_POR_TURNO, TURNOS, FRANJAS, turnoPorMinutos, problemaHoraTurno, normalizarTurno, 
   corteAsignacionYaPaso, 
   formatMontoSoles 
 } from '../../utils/businessRules';
@@ -434,6 +435,29 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
       setGuardando(false);
     }
   };
+
+  // El servicio ya existe (aviso de duplicado): en vez de crear otro, se pasa ese al operario, turno y hora de este formulario
+  const pasarExistente = async (d: ServicioAgenda) => {
+    const malHora = problemaHoraTurno(horario, horaEstimada);
+    if (malHora) { setConfirmarDuplicado(null); setErrorMsg(malHora); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    setGuardando(true);
+    try {
+      const opIds = operariosSeleccionados.slice(0, 1);
+      await updateServicio(d.id, { horario, hora_estimada: horaEstimada, operario_ids: opIds });
+      setConfirmarDuplicado(null);
+      onSuccess({ ...d, horario, hora_estimada: horaEstimada, operario_ids: opIds, operarios: operariosDisponibles.filter(o => opIds.includes(o.id)) }, false);
+    } catch (e: any) {
+      setErrorMsg(e.message || 'No se pudo mover el servicio');
+    } finally {
+      setGuardando(false);
+    }
+  };
+  const nombreOperarioDe = (d: ServicioAgenda) => {
+    const id = d.operario_ids?.[0] || d.operario_id;
+    const op = operariosDisponibles.find(o => o.id === id) || d.operarios?.[0];
+    return op ? (op.nombres || op.nombre_completo || 'Operario') : 'Sin operario';
+  };
+  const opElegido = operariosDisponibles.find(o => o.id === operariosSeleccionados[0]);
 
   // Sugerencia por cercanía: a quién le alarga menos el recorrido del día
   // Km y minutos por calles (OpenRouteService) entre las direcciones con ubicación exacta del día
@@ -1173,9 +1197,26 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
             </p>
             <div className="space-y-1">
               {duplicados.map(d => (
-                <p key={d.id} className="text-[11px] text-[#8A9BB0] bg-[#111418] rounded-lg px-2.5 py-1.5 border border-[#252D38]">
-                  {d.cliente_nombre} · {d.horario}{d.hora_estimada ? ` · ${d.hora_estimada}` : ''} · {d.servicio_detalle || 'servicio'} · S/ {formatMontoSoles(Number(d.precio_final) || 0)}
-                </p>
+                <div key={d.id} className="text-[11px] text-[#8A9BB0] bg-[#111418] rounded-lg px-2.5 py-1.5 border border-[#252D38] space-y-1.5">
+                  <p>
+                    <b className="text-[#F0F4F8]">{d.cliente_nombre}</b> · {d.servicio_detalle || 'servicio'} · S/ {formatMontoSoles(Number(d.precio_final) || 0)}
+                  </p>
+                  {/* Dónde está ahora (operario, turno y hora), para encontrarlo en el tablero */}
+                  <p className="font-bold text-amber-300">
+                    Está en: {nombreOperarioDe(d)} · {normalizarTurno(d.horario, d.hora_estimada)}{d.hora_estimada ? ` · ${d.hora_estimada}` : ''}
+                  </p>
+                  {problemaHoraTurno(d.horario, d.hora_estimada || '') && (
+                    <p className="text-red-400 font-bold">⚠️ Su hora no cuadra con su turno: por eso puede no verse donde se agendó.</p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={guardando}
+                    onClick={() => pasarExistente(d)}
+                    className="w-full py-2 rounded-lg bg-[#00CED1] text-slate-950 text-[11px] font-black cursor-pointer disabled:opacity-50"
+                  >
+                    Pasar este a {opElegido ? (opElegido.nombres || opElegido.nombre_completo) : 'sin operario'} · {horario} · {horaEstimada}
+                  </button>
+                </div>
               ))}
             </div>
             <div className="grid grid-cols-2 gap-2 pt-1">
