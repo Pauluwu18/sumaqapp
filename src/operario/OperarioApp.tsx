@@ -11,6 +11,7 @@ import {
 } from './api';
 import { Capacitor } from '@capacitor/core';
 import { normalizarTurno, ordenTurno } from '../utils/businessRules';
+import { enlaceComoLlegar } from '../utils/comoLlegar';
 
 const CLAVE_SESION = 'sumaq_operario_sesion';
 const CLAVE_QR = 'sumaq_operario_qr_pendiente';
@@ -58,12 +59,6 @@ const leerCodigoQR = (texto: string): string => {
   const t = (texto || '').trim();
   try { const c = new URL(t).searchParams.get('qr'); if (c) return c; } catch { /* no es URL */ }
   return /^[0-9a-f]{16,64}$/i.test(t) ? t : '';
-};
-
-const urlMapa = (s: ServicioOp) => {
-  if (s.link_maps) return s.link_maps;
-  if (/^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(s.geo || '')) return `https://www.google.com/maps/search/?api=1&query=${s.geo}`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.direccion}, ${s.distrito}, Lima`)}`;
 };
 
 const COLOR_ESTADO: Record<string, string> = {
@@ -711,8 +706,21 @@ const MisServicios: React.FC<{ sesion: Sesion; alSalir: () => void }> = ({ sesio
               <p className="flex gap-1.5"><MapPin className="w-4 h-4 text-red-400 shrink-0 mt-0.5" /><span><b>{s.distrito}</b> — {s.direccion}</span></p>
               {s.referencia && <p className="text-xs text-[#8A9BB0] pl-5">Ref.: {s.referencia}</p>}
             </div>
-            <a href={urlMapa(s)} target="_blank" rel="noopener noreferrer"
-              className="w-full py-2.5 rounded-xl bg-sky-600 text-white text-sm font-black flex items-center justify-center gap-2"><Navigation className="w-4 h-4" />Cómo llegar</a>
+            {(() => {
+              const destino = enlaceComoLlegar(s);
+              return destino.aproximada ? (
+                <div className="space-y-1.5">
+                  <a href={destino.url} target="_blank" rel="noopener noreferrer"
+                    className="w-full py-2.5 rounded-xl bg-amber-600 text-white text-sm font-black flex items-center justify-center gap-2"><Navigation className="w-4 h-4" />Buscar la dirección</a>
+                  <p className="text-[11px] text-amber-200 bg-amber-950/30 border border-amber-900/60 rounded-xl p-2">
+                    ⚠️ Este servicio no tiene link de ubicación. Maps busca la dirección escrita y puede dejarte a la vuelta: fíjate en el número y la referencia, y si no lo encuentras avisa a la oficina.
+                  </p>
+                </div>
+              ) : (
+                <a href={destino.url} target="_blank" rel="noopener noreferrer"
+                  className="w-full py-2.5 rounded-xl bg-sky-600 text-white text-sm font-black flex items-center justify-center gap-2"><Navigation className="w-4 h-4" />Cómo llegar</a>
+              );
+            })()}
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="rounded-xl bg-[#181D22] p-2.5"><p className="text-[#8A9BB0] flex items-center gap-1"><Wallet className="w-3.5 h-3.5" />A cobrar</p><p className="text-sm font-black text-emerald-300">{soles(cobrar)}</p><p className="text-[#8A9BB0]">{s.metodo_pago}</p></div>
               <div className="rounded-xl bg-[#181D22] p-2.5"><p className="text-[#8A9BB0] flex items-center gap-1"><Truck className="w-3.5 h-3.5" />Movilidad</p><p className="text-sm font-black text-[#F0F4F8]">{s.van || (s.es_taxi ? 'Taxi' : '—')}</p></div>

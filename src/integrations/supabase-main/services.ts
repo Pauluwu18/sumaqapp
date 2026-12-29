@@ -595,8 +595,15 @@ export const saveServicioAgenda = async (
   const supa = getMainSupabase();
   const van = servicioData.van_nombre || (servicioData.es_taxi ? 'TAXI 1' : 'Sin movilidad');
   const opId = operarioIds[0] || servicioData.operario_id || '';
+  // Con link de Maps, la columna "referencia" guarda el link: la referencia escrita
+  // ("frente al parque", "puerta verde") se pasa a los comentarios para que el operario la vea.
+  const refTexto = (servicioData.referencia || '').trim();
+  const comentariosConRef = servicioData.link_maps && refTexto && !/^https?:\/\//i.test(refTexto)
+    && !(servicioData.comentarios || '').includes(refTexto)
+    ? [`Ref: ${refTexto}`, (servicioData.comentarios || '').trim()].filter(Boolean).join(' · ')
+    : servicioData.comentarios;
   const comentariosEncoded = encodeMetadataComentarios(
-    servicioData.comentarios, 
+    comentariosConRef, 
     van, 
     opId, 
     servicioData.telefono_secundario,

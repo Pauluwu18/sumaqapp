@@ -7,6 +7,7 @@ import { ServicioAgenda, TurnoHorario, Vehiculo } from '../../types';
 import { updateServicio, getVansPersonalizadas, VANS_DEFAULT, getCatalogoPersonalizado, getPagoPorPunto, DISTRITOS_LIMA } from '../../integrations/supabase-main/services';
 import { puntosDeServicio } from '../../utils/puntos';
 import { eliminarServicio } from '../../utils/estadoAgenda';
+import { extraerLinkMaps } from '../../utils/agendaRapida';
 import { HORAS_POR_TURNO, HORA_TURNO, TURNOS, normalizarTurno } from '../../utils/businessRules';
 
 interface EditServiceModalProps {
@@ -28,6 +29,8 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
   // Si el distrito guardado no está en la lista (escrito a mano antes), se mantiene como opción
   const opcionesDistrito = distrito && !DISTRITOS_LIMA.includes(distrito) ? [distrito, ...DISTRITOS_LIMA] : DISTRITOS_LIMA;
   const [linkMaps, setLinkMaps] = useState<string>(servicio.link_maps || '');
+  // Referencia escrita guardada (cuando no hay link, la columna "referencia" la guarda)
+  const refTextoActual = servicio.link_maps ? '' : (servicio.referencia || '').trim();
   const [precioFinal, setPrecioFinal] = useState<string>(String(servicio.precio_final));
   // Puntos para el sueldo del operario: los fijados a mano o, si no hay, los del catálogo
   const puntosCalculados = puntosDeServicio({ ...servicio, puntos_manual: undefined }, getCatalogoPersonalizado());
@@ -99,12 +102,18 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
         direccion: direccion.trim(),
         distrito: distrito.trim(),
         link_maps: linkMaps.trim(),
+        // Sin link, la columna "referencia" guarda la referencia escrita: se conserva tal cual
+        // (antes se enviaba vacía y la referencia se borraba al editar).
+        ...(!linkMaps.trim() ? { referencia: refTextoActual } : {}),
         precio_final: esRectificacion ? 0 : (Number(precioFinal) || 0),
         es_rectificacion: esRectificacion,
         es_taxi: movilidad.toUpperCase().includes('TAXI'),
         vehiculo_id: undefined,
         van_nombre: movilidad === 'Sin movilidad' ? '' : movilidad,
-        comentarios: comentarios.trim(),
+        // Si recién se pone un link, la referencia escrita pasa a los comentarios para no perderla
+        comentarios: linkMaps.trim() && refTextoActual && !comentarios.includes(refTextoActual)
+          ? [`Ref: ${refTextoActual}`, comentarios.trim()].filter(Boolean).join(' · ')
+          : comentarios.trim(),
         // Solo se tocan los puntos si se cambiaron aquí ('auto' = volver a calcularlos)
         ...(puntosEditados === 'manual' ? { puntos_manual: Math.max(0, Number(puntos) || 0) } : {}),
         ...(puntosEditados === 'auto' ? { puntos_manual: undefined } : {})
@@ -311,7 +320,7 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
               type="url"
               placeholder="https://maps.app.goo.gl/... o https://maps.google.com/..."
               value={linkMaps}
-              onChange={(e) => setLinkMaps(e.target.value)}
+              onChange={(e) => setLinkMaps(extraerLinkMaps(e.target.value))}
               className="w-full px-3 py-2 text-xs bg-[#111418] border border-[#252D38] rounded-xl text-[#F0F4F8] focus:outline-none"
             />
           </div>

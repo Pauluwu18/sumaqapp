@@ -7,6 +7,7 @@ import {
 import { ServicioAgenda, EstadoServicio, Operario, Vehiculo } from '../../types';
 import { updateServicio } from '../../integrations/supabase-main/services';
 import { formatMontoSoles } from '../../utils/businessRules';
+import { enlaceComoLlegar } from '../../utils/comoLlegar';
 
 interface AgendaCardProps {
   servicio: ServicioAgenda;
@@ -35,9 +36,7 @@ export const AgendaCard: React.FC<AgendaCardProps> = ({
 
   const telLimpio = servicio.telefono.replace(/\D/g, '');
   const telFull = telLimpio.length === 9 ? `51${telLimpio}` : telLimpio;
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    `${servicio.direccion}, ${servicio.distrito}`
-  )}`;
+  const mapsUrl = enlaceComoLlegar(servicio).url;
 
   const handleEstadoChange = async (nuevoEstado: EstadoServicio) => {
     await updateServicio(servicio.id, { estado: nuevoEstado });

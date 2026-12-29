@@ -619,6 +619,9 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
             onChange={(e) => setLinkMaps(extraerLinkMaps(e.target.value))}
             className="w-full px-3 py-2 text-xs bg-[#111418] border border-[#252D38] rounded-xl text-[#F0F4F8] placeholder-[#4A5A70] focus:ring-1 focus:ring-[#00CED1] focus:outline-none"
           />
+          {!linkMaps.trim() && direccion.trim() && (
+            <p className="text-[10px] font-bold text-amber-400">Sin link de ubicación: el operario buscará la dirección escrita y Maps puede dejarlo a la vuelta. Si puedes, pide al cliente su ubicación.</p>
+          )}
           {!borrador && estadoUbic && (
             <p className={`text-[10px] font-bold ${estadoUbic === 'ok' ? 'text-emerald-400' : estadoUbic === 'no' ? 'text-[#8A9BB0]' : 'text-[#8A9BB0]'}`}>
               {estadoUbic === 'buscando' && 'Leyendo la ubicación del link…'}
@@ -764,6 +767,9 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
               ) : (
                 <p className="text-[11px] font-bold text-amber-400">Esto no parece un link de Google Maps.</p>
               )
+            )}
+            {!linkMaps.trim() && direccion.trim() && (
+              <p className="text-[10px] font-bold text-amber-400">Sin link de ubicación: el operario buscará la dirección escrita y Maps puede dejarlo a la vuelta. Si puedes, pide al cliente su ubicación.</p>
             )}
             {estadoUbic && (
               <p className={`text-[10px] font-bold ${estadoUbic === 'ok' ? 'text-emerald-400' : estadoUbic === 'no' ? 'text-[#8A9BB0]' : 'text-[#8A9BB0]'}`}>
