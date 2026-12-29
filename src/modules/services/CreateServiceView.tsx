@@ -29,7 +29,7 @@ import { cantidadYNombre, extraerLinkMaps, esLinkMaps, emparejarServicios, repar
 import { 
   getTodayKey, 
   getMananaKey, 
-  HORAS_POR_TURNO, TURNOS, FRANJAS, turnoPorMinutos, 
+  HORAS_POR_TURNO, TURNOS, FRANJAS, turnoPorMinutos, problemaHoraTurno, 
   corteAsignacionYaPaso, 
   formatMontoSoles 
 } from '../../utils/businessRules';
@@ -350,6 +350,12 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
     setConfirmarDuplicado(null);
     if (!clienteNombre.trim()) {
       setErrorMsg('El nombre del cliente es obligatorio');
+      return;
+    }
+    const malHora = problemaHoraTurno(horario, horaEstimada);
+    if (malHora) {
+      setErrorMsg(malHora);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (!telefono.trim() || telefono.replace(/\D/g, '').length < 6) {
