@@ -8,7 +8,7 @@ import { updateServicio, getVansPersonalizadas, VANS_DEFAULT, getCatalogoPersona
 import { puntosDeServicio } from '../../utils/puntos';
 import { eliminarServicio } from '../../utils/estadoAgenda';
 import { extraerLinkMaps } from '../../utils/agendaRapida';
-import { HORAS_POR_TURNO, HORA_TURNO, TURNOS, normalizarTurno } from '../../utils/businessRules';
+import { HORAS_POR_TURNO, HORA_TURNO, TURNOS, normalizarTurno, problemaHoraTurno } from '../../utils/businessRules';
 
 interface EditServiceModalProps {
   servicio: ServicioAgenda;
@@ -85,6 +85,11 @@ export const EditServiceModal: React.FC<EditServiceModalProps> = ({
     }
     if (!distrito.trim()) {
       setErrorMsg('Elige el distrito');
+      return;
+    }
+    const malHora = problemaHoraTurno(horario, horaEstimada);
+    if (malHora) {
+      setErrorMsg(malHora);
       return;
     }
 

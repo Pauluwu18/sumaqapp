@@ -351,7 +351,11 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     document.addEventListener('pointerup', alSoltar);
     document.addEventListener('pointercancel', alSoltar);
     const intervalo = window.setInterval(() => {
-      if (arrastreRef.current && autoScroll.current && contenedor.current) contenedor.current.scrollBy(0, autoScroll.current);
+      if (arrastreRef.current && autoScroll.current && contenedor.current) {
+        contenedor.current.scrollBy(0, autoScroll.current);
+        // Con el dedo quieto la pantalla sigue bajando: el tablero bajo el dedo cambia, se vuelve a calcular
+        mover(arrastreRef.current.x, arrastreRef.current.y);
+      }
     }, 16);
     return () => {
       document.removeEventListener('pointermove', alMover);
@@ -443,7 +447,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   };
 
   // Un lugar por turno: con sus servicios, o vacío (disponible) para ver qué falta llenar
-  const lugarTurno = (clave: string, titulo: string, lista: ServicioAgenda[], turno: TurnoHorario, i: number) => {
+  const lugarTurno = (clave: string, titulo: string, lista: ServicioAgenda[], turno: TurnoHorario, i: number, difuminado = false) => {
     const delTurno = lista.filter(s => ordenTurno(s.horario) === i);
     const recibe = Boolean(arrastre) && ordenTurno(arrastre!.servicio.horario) === i;
     const caeAqui = recibe && arrastre!.sobre === clave;
@@ -457,7 +461,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
             aria-label={`${titulo}: ${turno} disponible${onAgendar ? '. Toca para agendar' : ''}`}
             className={`w-full h-6 md:h-9 px-2 rounded-lg border border-dashed flex items-center gap-1 text-left text-[10px] select-none transition ${
               caeAqui ? 'border-[#00CED1] bg-[#00CED1]/20 text-[#00CED1] font-bold' : 'border-[#2E3847] bg-transparent text-[#8A9BB0] active:bg-[#1E2530]'
-            }`}
+            } ${difuminado && !caeAqui ? 'opacity-35 grayscale blur-[1.5px]' : ''}`}
           >
             <span className="font-bold">{i + 1}.</span>
             <span className="truncate flex-1">{caeAqui ? 'Suelta aquí' : horaCorta(HORA_TURNO[turno])}</span>
@@ -513,12 +517,16 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
           <span className={`text-xs font-black truncate flex-1 ${descansa ? 'text-[#8A9BB0]' : 'text-[#F0F4F8]'}`}>
             {numero ? `${numero}. ` : ''}{titulo}
             {descansa && <span className="ml-1 text-[9.5px] font-bold text-amber-300/90">😴 Descansa</span>}
+            {descansa && lista.length > 0 && (
+              <span className="ml-1 text-[9.5px] font-bold text-red-400">· tiene {lista.length}</span>
+            )}
           </span>
           {lista.some(x => alertas[x.id]?.length) && <span className="text-[10px]" title="Revisa las alertas de esta ruta">⚠️</span>}
           <span className="text-[10px] font-bold text-[#8A9BB0]">{lista.length}</span>
         </div>
-        <div className={`${enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'} transition ${difuminado ? 'opacity-35 grayscale blur-[1.5px]' : ''}`}>
-          {!enFila ? TURNOS.map((t, i) => lugarTurno(clave, titulo, lista, t, i))
+        <div className={`${enFila ? 'flex gap-1 overflow-x-auto h-11 items-stretch [&>button]:w-36 [&>button]:shrink-0' : 'space-y-1 overflow-y-auto min-h-0 flex-1'}`}>
+          {/* Si el operario descansa, se apagan las casillas vacías, pero sus servicios siguen bien a la vista */}
+          {!enFila ? TURNOS.map((t, i) => lugarTurno(clave, titulo, lista, t, i, difuminado))
             : lista.length ? tarjetas(clave, lista, k => k + 1, true, true) : (
             <p className="text-[10px] text-[#4A5A70] text-center py-1.5 w-full">{arrastre ? 'Suelta aquí' : 'Sin servicios'}</p>
           )}

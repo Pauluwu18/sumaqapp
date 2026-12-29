@@ -59,6 +59,21 @@ export const normalizarTurno = (h: unknown, hora?: unknown): TurnoHorario => {
   return '1er turno';
 };
 
+/**
+ * Revisa que la hora escrita y el turno elegido digan lo mismo. La agenda ubica el servicio por la hora
+ * escrita (no por el turno): con "11:00pm" y "3er turno" el servicio se iba a la casilla de 7pm y no
+ * aparecía donde se agendó. Devuelve el texto del problema, o '' si está bien.
+ */
+export const problemaHoraTurno = (horario: TurnoHorario, hora: string): string => {
+  const min = minutosDeTexto(hora);
+  if (min === null) return '';
+  if (min < 7 * 60 || min > 21 * 60 + 30) {
+    return `La hora "${hora.trim()}" está fuera del horario de trabajo. Revisa si es am o pm.`;
+  }
+  const t = turnoPorMinutos(min);
+  return t === horario ? '' : `La hora "${hora.trim()}" es del ${t}, pero el turno elegido es el ${horario}. Corrige la hora o el turno.`;
+};
+
 /** Posición 0..4 del turno (para ordenar) */
 export const ordenTurno = (h: unknown): number => Math.max(0, TURNOS.indexOf(normalizarTurno(h)));
 
