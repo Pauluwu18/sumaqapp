@@ -130,6 +130,16 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   descansanRef.current = descansan;
   const [menu, setMenu] = useState<MenuOperario | null>(null);
   const toqueNombre = useRef<{ x: number; y: number; timer: number } | null>(null);
+  // En Android, si el dedo sigue apretado el sistema manda un "clic derecho" (y al soltar, a veces un toque)
+  // justo donde ya se abrió el menú. Hasta que se levanta el dedo que lo abrió (y un momento después)
+  // se ignoran, para que el menú no se cierre solo ni elija una opción sin querer.
+  const menuAbiertoEn = useRef(0);
+  const dedoDelMenu = useRef({ abajo: false, soltadoEn: 0 });
+  const recienAbierto = () => {
+    const ahora = Date.now(), d = dedoDelMenu.current;
+    if (d.abajo && ahora - menuAbiertoEn.current > 8000) d.abajo = false; // por si nunca llegó el aviso de soltar
+    return d.abajo || ahora - d.soltadoEn < 400 || ahora - menuAbiertoEn.current < 300;
+  };
   useEffect(() => {
     setDescansan(descansanEl(fecha));
     setMenu(null);
@@ -139,9 +149,12 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
   }, [fecha]);
   useEffect(() => { void sincronizarConfig(); }, []); // traer lo que marcó otro celular
 
-  const abrirMenu = (o: Operario, x: number, y: number) => {
+  const abrirMenu = (o: Operario, x: number, y: number, conDedo: boolean) => {
     if (arrastreRef.current) return;
+    if (menu?.id === o.id && recienAbierto()) return; // el "clic derecho" de Android tras la pulsación larga
     navigator.vibrate?.(20);
+    menuAbiertoEn.current = Date.now();
+    dedoDelMenu.current = { abajo: conDedo, soltadoEn: 0 };
     setMenu({ id: o.id, nombre: nombreOp(o), x, y });
   };
   const cancelarToqueNombre = () => {
@@ -149,6 +162,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     toqueNombre.current = null;
   };
   const elegirDescanso = (descansa: boolean) => {
+    if (recienAbierto()) return; // el dedo que abrió el menú recién se levanta
     const m = menu;
     setMenu(null);
     if (!m) return;
@@ -163,6 +177,20 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
     document.addEventListener('keydown', alTecla);
     return () => document.removeEventListener('keydown', alTecla);
   }, [menu]);
+  useEffect(() => {
+    const alSoltarDedo = () => {
+      if (dedoDelMenu.current.abajo) dedoDelMenu.current = { abajo: false, soltadoEn: Date.now() };
+    };
+    // touchend llega aunque el sistema haya cancelado los eventos del puntero por la pulsación larga
+    document.addEventListener('touchend', alSoltarDedo, true);
+    document.addEventListener('touchcancel', alSoltarDedo, true);
+    document.addEventListener('pointerup', alSoltarDedo, true);
+    return () => {
+      document.removeEventListener('touchend', alSoltarDedo, true);
+      document.removeEventListener('touchcancel', alSoltarDedo, true);
+      document.removeEventListener('pointerup', alSoltarDedo, true);
+    };
+  }, []);
 
   // Servicios del día con los cambios hechos aquí (operario y estado) ya aplicados
   const activos = useMemo(
@@ -462,7 +490,7 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
                   if (e.pointerType === 'mouse') return; // en la PC se usa el clic derecho
                   cancelarToqueNombre();
                   const x = e.clientX, y = e.clientY;
-                  toqueNombre.current = { x, y, timer: window.setTimeout(() => { toqueNombre.current = null; abrirMenu(op, x, y); }, ESPERA_MENU) };
+                  toqueNombre.current = { x, y, timer: window.setTimeout(() => { toqueNombre.current = null; abrirMenu(op, x, y, true); }, ESPERA_MENU) };
                 },
                 onPointerMove: (e: React.PointerEvent) => {
                   const t = toqueNombre.current;
@@ -470,7 +498,14 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
                 },
                 onPointerUp: cancelarToqueNombre,
                 onPointerCancel: cancelarToqueNombre,
-                onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); cancelarToqueNombre(); abrirMenu(op, e.clientX, e.clientY); }
+                onContextMenu: (e: React.MouseEvent) => {
+                  e.preventDefault();
+                  // En el celular la pulsación larga también llega como "clic derecho" con el dedo todavía apretado
+                  const n = e.nativeEvent as MouseEvent & { pointerType?: string; sourceCapabilities?: { firesTouchEvents?: boolean } };
+                  const conDedo = Boolean(toqueNombre.current) || n.pointerType === 'touch' || n.sourceCapabilities?.firesTouchEvents === true;
+                  cancelarToqueNombre();
+                  abrirMenu(op, e.clientX, e.clientY, conDedo);
+                }
               }
             : {})}
         >
@@ -560,14 +595,16 @@ export const TableroOperarios: React.FC<Props> = ({ fecha, servicios, operarios,
         <>
           <div
             className="fixed inset-0 z-[65]"
-            onClick={() => setMenu(null)}
-            onContextMenu={e => { e.preventDefault(); setMenu(null); }}
+            onClick={() => !recienAbierto() && setMenu(null)}
+            onContextMenu={e => { e.preventDefault(); if (!recienAbierto()) setMenu(null); }}
           />
           <div
             role="menu"
             aria-label={`Estado de ${menu.nombre} hoy`}
-            className="fixed z-[70] w-44 py-1 rounded-lg bg-[#1E2530] border border-[#2E3847] shadow-2xl shadow-black/60 text-xs select-none"
-            style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 184)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 112)) }}
+            onContextMenu={e => e.preventDefault()}
+            className="fixed z-[70] w-44 py-1 rounded-lg bg-[#1E2530] border border-[#2E3847] shadow-2xl shadow-black/60 text-xs select-none [-webkit-touch-callout:none]"
+            // Un poco debajo del dedo, para que se vea y el dedo no quede encima de una opción
+            style={{ left: Math.max(8, Math.min(menu.x - 16, window.innerWidth - 184)), top: Math.max(8, Math.min(menu.y + 14, window.innerHeight - 120)) }}
           >
             <p className="px-3 pt-1 pb-1.5 text-[10px] font-bold text-[#8A9BB0] truncate border-b border-[#2E3847] mb-1">{menu.nombre} · este día</p>
             {[
