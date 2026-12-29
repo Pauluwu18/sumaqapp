@@ -38,6 +38,7 @@ import { buscarDuplicados } from '../../utils/duplicados';
 import { sugerirOperarios, sugerirDistanciaActiva, coordenadasDelDia, type DistanciaReal } from '../../utils/sugerenciaOperarios';
 import { resolverCoordenadas, matrizDistancias, type Coords, type MatrizDistancias } from '../../integrations/supabase-main/ubicacion';
 import { EVENTO_CONFIG } from '../../integrations/supabase-main/config';
+import { descansanEl } from '../../utils/descansos';
 
 interface CreateServiceViewProps {
   onSuccess: (savedService: any, compartirDirecto: boolean) => void;
@@ -461,6 +462,8 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
   );
   const sugeridos = sugerencias.filter(x => !x.ocupado && x.kmExtra !== null).slice(0, 3);
   const ocupadosEnTurno = new Set(sugerencias.filter(x => x.ocupado).map(x => x.operario.id));
+  // Operarios marcados como "descansando" ese día en el tablero (se les puede agendar, pero con aviso)
+  const descansanEseDia = new Set(descansanEl(fecha));
 
   return (
     <div className="pb-36 max-w-2xl mx-auto">
@@ -1093,6 +1096,9 @@ export const CreateServiceView: React.FC<CreateServiceViewProps> = ({
                   </span>
                   {ocupadosEnTurno.has(op.id) && (
                     <span className={`text-[10px] font-black ${selected ? 'text-red-900' : 'text-amber-400'}`}>· ocupado en ese turno</span>
+                  )}
+                  {descansanEseDia.has(op.id) && (
+                    <span className={`text-[10px] font-black ${selected ? 'text-red-900' : 'text-amber-400'}`}>· 😴 descansa ese día</span>
                   )}
                 </button>
               );
